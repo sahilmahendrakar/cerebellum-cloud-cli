@@ -11,7 +11,26 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 import c2
 from c2.help import COMMANDS
+from tests import api_codes
 from tests.base import ROOT, CliTest
+
+
+def cli_codes() -> set:
+    """Every error code c2's own source can print, read from the source: fail(...), NetError(...), DotenvError(...),
+    error dicts and error lines, the HTTP-status stand-ins and safe_code() fallbacks."""
+    found = set()
+    patterns = [r'\bfail\(\s*"([a-z_]+)"', r'NetError\(\s*"([a-z_]+)"', r'DotenvError\(\s*"([a-z_]+)"', r'"code": "([a-z_]+)"',
+                r'add\("error", "([a-z_]+)"', r'safe_code\([^()]*(?:\([^()]*\))?[^()]*, "([a-z_]+)"\)', r'fallback: str = "([a-z_]+)"']
+    for folder, _, files in os.walk(os.path.join(ROOT, "src", "c2")):
+        for name in files:
+            if name.endswith(".py"):
+                with open(os.path.join(folder, name), encoding="utf-8") as f:
+                    text = f.read()
+                for p in patterns:
+                    found.update(re.findall(p, text))
+                for block in re.findall(r"def _code_for\(.*?\n\n", text, re.S):
+                    found.update(re.findall(r'"([a-z_]+)"', block))
+    return found
 
 
 class Contract(CliTest):
@@ -76,9 +95,16 @@ class Contract(CliTest):
                      "rate_limit_exceeded", "invalid_api_key", "key_scope", "model_not_found"):
             self.assertIn(code, errors)
 
+    def test_guide_lists_every_code_c2_or_the_api_can_print(self) -> None:
+        listed = set(re.findall(r"[a-z][a-z0-9_]*<status>|[a-z][a-z0-9_]*", self.c2("guide", "errors").out))
+        emitted = cli_codes()
+        self.assertGreater(len(emitted), 25)  # the scan found the codes (it isn't vacuous)
+        self.assertEqual(sorted(emitted - listed), [], "codes c2 can print that the guide doesn't list")
+        self.assertEqual(sorted(set(api_codes.ALL) - listed), [], "API codes that the guide doesn't list")
+
     def test_guide_says_only_a_person_revokes_management_keys(self) -> None:
         text = self.c2("guide", "errors").out
-        block = text[text.index("  key_limit"):text.index("Deploying")]
+        block = " ".join(text[text.index("  key_limit"):text.index("Deploying")].split())
         self.assertIn("management keys", block)
         self.assertIn("Only a person can revoke one, on the Keys page", block)
 

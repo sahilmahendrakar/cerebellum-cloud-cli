@@ -1,58 +1,58 @@
 c2 {version} guide: errors
 
-A failure prints `error: CODE`, `message:` and one `next:` line. With `ask:`
-and `link:` it needs a person (exit 3). Branch on the code, never the message.
+A failure prints `error: CODE`, `message:` and one `next:` line; run next:.
+With `ask:` it needs a person (exit 3). Branch on the code, not the message.
+If the same code comes back twice, stop and show the person error: and
+request_id:. An `again:` line: run your own command again (it isn't shown).
 
 Sign-in and keys
-  not_signed_in, invalid_api_key   run next: (it signs in again by link)
-  key_scope            an inference key on a management command: unset
-                       C2_API_KEY or replace it with a management key
-  login_pending        the person hasn't approved yet: give them the link again
+  not_signed_in, invalid_api_key  next: signs in again by link
+  key_scope            inference key on a management command: unset C2_API_KEY
+                       or use a management key (cb_mk_)
+  login_pending        not approved yet: give the person the link again
+  slow_down            polled too fast: run next: (c2 waits once by itself)
   login_expired        the link expired: next: prints a new one
-  login_denied         the person pressed Deny: ask before trying again
-  key_limit            at sign-in: the account has too many management keys.
-                       Only a person can revoke one, on the Keys page (the
-                       link it prints); then run the same command again.
-                       From c2 env/keys create: too many inference keys;
-                       c2 keys list shows them, c2 keys revoke ID removes one
+  login_denied         the person pressed Deny: ask whether to try again
+  key_limit            sign-in: too many management keys. Only a person can
+                       revoke one, on the Keys page. App keys (c2 env, keys
+                       create): c2 keys list, then c2 keys revoke ID
+  key_not_found        no key with that id: c2 keys list shows them
 
-Deploying
+Deploying (the API's status needs_review is no error: ask the person first)
   repo_not_found       wrong name, or private: the person connects Hugging Face
-  not_deployable       blocker: lines name what to change in the model's files
-  needs_review         a status (exit 3), not an error: ask the person; if
-                       they say yes, next: submits it for review
-  name_taken           another source has this name: next: tries NAME-2
-                       (the API says whether that one is free)
+  not_deployable       blocker: lines say what to change in the model's files
+  name_taken           another source has the name: next: tries NAME-2
   model_limit          a free account runs one model: delete one, or credits
-  insufficient_credits the person adds credits at the link
+  insufficient_credits, model_paused   the person adds credits at the link
+  deploy_failed        step: says where; next: retries (or contact: us)
   capacity             full for now: run the same command in a few hours
-  deploy_failed        the step: line names where; next: retries
-  model_not_found      wrong name: `c2 status` lists them
+  model_not_found      no such model: c2 status lists them
+  Blockers: gguf_only gguf_layout remote_code no_chat_template no_safetensors
+  too_large lora_rank lora_added_tokens unreadable private_no_access unknown
 
-Calling
-  model_not_ready      still deploying or waking: c2 status MODEL --wait
-  context_length_exceeded  shorten the prompt or lower max_tokens
-  rate_limit_exceeded  wait retry_after, then run it again
-  timeout              no answer in time; a sleeping model may be waking:
-                       run the same command again
+Calling (and c2 logs' ERROR column; there, client_closed: the caller hung up)
+  model_not_ready      deploying or waking: c2 status MODEL --wait
+  model_unavailable, timeout, upstream_unreachable, upstream_empty,
+  upstream_bad_json, upstream_<status>, stream_interrupted, stream_time_limit
+                       no answer (or a cut one): run the same command again
+  context_length_exceeded  shorten the prompt or lower --max-tokens
+  rate_limit_exceeded, rate_limited  wait retry_after, then run it again
 
 Network and the API
   network_error        no connection: check the network, HTTPS_PROXY
   tls_error            set SSL_CERT_FILE to the proxy's CA bundle
-  bad_response         the API answered something c2 can't read: run again
+  bad_response, unknown_error  an answer c2 can't read: run it again
   server_error, busy   run the same command again; quote request_id if it lasts
+  invalid_request, not_found, idempotency_key_reused   c2 sent something the
+                       API refused: run next:; report it if it repeats
   management_api_off   the API is switched off for now: try later
 
-Local files
+This machine
+  usage, invalid_config  wrong arguments or setting (C2_API_URL): exit 2
+  interrupted          stopped by Ctrl-C: running it again is safe
+  internal_error       a bug in c2: rerun with C2_DEBUG=1 and report it
   file_tracked         git tracks that file: untrack it or pick another file
+  file_error, file_busy  the file can't be written now (no key was made)
   unsafe_file          the file is a symlink or not a regular text file
-  file_error           the file or its folder can't be written (no key made)
-  file_busy            another c2 run is writing that file: run it again
-  credentials_unwritable  fix the config folder, or set C2_CONFIG_DIR
-  unsafe_config_dir    the config folder is another user's or open to others:
-                       chmod 700 it, or set C2_CONFIG_DIR to your own
-
-Something else
-  Run `next:`; an `again:` line means run your own command again (it held
-  signed links or a long prompt, so it isn't repeated). If it fails the same
-  way twice, stop and show the person the error: and request_id: lines.
+  credentials_unwritable, unsafe_config_dir  the config folder can't be used
+                       safely: chmod 700 it, or set C2_CONFIG_DIR
