@@ -24,6 +24,39 @@ with c2's own parser and passes its argument checks, no prices, limits, timings 
 packaged in `src/c2/skill/SKILL.md` is byte for byte the same file. Edit `skills/cerebellum-cloud/SKILL.md`,
 then copy it over the packaged one.
 
+## Where c2 skill install writes it
+
+`c2 skill install` writes `<folder>/cerebellum-cloud/SKILL.md` under the home folder, or with `--project` under
+the top of the current git repository (or the current folder outside one). It supports only agents whose
+folders are documented, and agents that read the same folder share one copy:
+
+| Agent | Folder (user and project) | Found by | Documentation |
+| --- | --- | --- | --- |
+| Claude Code | `.claude/skills` | `~/.claude`, `claude`, `CLAUDECODE` | [code.claude.com/docs/en/skills](https://code.claude.com/docs/en/skills) |
+| Codex | `.agents/skills` | `~/.codex` or `CODEX_HOME`, `codex` | [developers.openai.com/codex/skills](https://developers.openai.com/codex/skills) (now learn.chatgpt.com/docs/build-skills) |
+| Cursor | `.agents/skills` | `~/.cursor`, `cursor`, `cursor-agent` | [cursor.com/docs/skills](https://cursor.com/docs/skills) (redirected to docs.grok.com when checked) |
+| Gemini CLI | `.agents/skills` (the documented alias of `.gemini/skills`) | `~/.gemini`, `gemini` | [geminicli.com/docs/cli/skills](https://geminicli.com/docs/cli/skills/) |
+| OpenCode | `.agents/skills` | `~/.config/opencode`, `opencode` | [opencode.ai/docs/skills](https://opencode.ai/docs/skills/) |
+| GitHub Copilot | `.agents/skills` | `~/.copilot`, `copilot` | [docs.github.com: add skills](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills) |
+| Amp | `.agents/skills` | `~/.config/amp`, `amp` | [ampcode.com/docs/customize/skills](https://ampcode.com/docs/customize/skills) |
+| Cline | `.cline/skills` | `~/.cline`, `cline` | [docs.cline.bot/features/skills](https://docs.cline.bot/features/skills) |
+
+Aider, Augment and Replit, which c2 recognizes as agents, are reported as not supported: no documentation c2
+checked gives them a skill folder. To add an agent, add a row to `AGENTS` in `src/c2/commands/skill.py`, with
+the page that confirms its folder.
+
+c2 never writes through a symlink. `npx skills add` links each agent's folder to one copy, so after it, `c2 skill
+install` reports those folders as `skipped` and leaves them to that tool.
+
+## npx skills
+
+[The skills CLI](https://github.com/vercel-labs/skills) installs from a GitHub `owner/repo`
+(`npx skills add cerebellumlabs/c2 -g` for every project, without `-g` for the current one). It finds skills in a
+repository's `skills/` folder and in the skills a `.claude-plugin/` manifest declares
+([creating skills](https://github.com/vercel-labs/skills/blob/main/docs/creating-skills.md)), so this repository
+needs no extra file for it. Its agent folders are in
+[docs/agents.md](https://github.com/vercel-labs/skills/blob/main/docs/agents.md).
+
 ## The Claude Code plugin
 
 The repository root is also a Claude Code plugin and a one-plugin marketplace:

@@ -122,10 +122,24 @@ No c2 flag takes a key, so a key never ends up in a command line or shell histor
 Running any command again is safe: a deploy finds the same model, `c2 env` keeps the key already in the file, and
 sign-in shows the same link until it expires.
 
-## Agents can use it without reading this
+## Use it from an agent
 
-Tell the agent to run `uvx c2 guide`. The guide is about 50 lines and covers the commands, the rules of the output,
-the exit codes and the steps that need a person. Topic pages: `c2 guide deploy`, `call`, `errors` and `auth`.
+There are three ways in. Each one leads to `c2 guide`, the playbook that ships inside c2 and matches its version.
+
+- Nothing installed: tell the agent to run `uvx c2 guide`.
+- The skill, so an agent reaches for c2 by itself when a fine-tuned model needs an endpoint:
+  `npx skills add cerebellumlabs/c2 -g`, or `c2 skill install` without Node.
+- The Claude Code plugin, which installs the same skill:
+  `claude plugin install cerebellum-cloud --marketplace cerebellumlabs/c2`.
+
+The guide is about 50 lines and covers the commands, the rules of the output, the exit codes and the steps that
+need a person. Topic pages: `c2 guide deploy`, `call`, `errors` and `auth`.
+
+`c2 skill install` writes the skill for each agent it finds (Claude Code, Codex, Cursor, Gemini CLI, OpenCode,
+GitHub Copilot, Amp, Cline); `--agent NAME` picks them, and `--project` puts it in the current repository for
+everyone who works on it. Running it again after upgrading c2 updates the skill, and it never replaces a file it
+didn't write. `c2 skill show` prints the skill. In a Claude Code session, the plugin installs with
+`/plugin install cerebellum-cloud --marketplace cerebellumlabs/c2`.
 
 The rules an agent follows:
 

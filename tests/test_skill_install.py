@@ -291,6 +291,14 @@ class SkillDocs(unittest.TestCase):
         self.assertIn("c2 skill install", readme)
         self.assertIn("c2 skill show", readme)
 
+    def test_readme_gives_the_three_ways_in(self) -> None:
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+            readme = f.read()
+        section = readme.split("## Use it from an agent\n", 1)[1].split("\n## ", 1)[0]
+        for command in ("uvx c2 guide", f"npx skills add {c2.__repo__} -g", "c2 skill install",
+                        f"claude plugin install cerebellum-cloud --marketplace {c2.__repo__}"):
+            self.assertIn(f"`{command}`", section)
+
 
 if __name__ == "__main__":
     unittest.main()
