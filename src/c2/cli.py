@@ -14,6 +14,7 @@ from c2 import __version__
 from c2 import help as helptext
 from c2.config import ConfigError
 from c2.context import Ctx, make_printer
+from c2.credentials import UnsafeDir
 from c2.http import ApiError, NetError
 from c2.nextstep import SLUG_RE
 from c2.output import USAGE, Exit, Printer, Raw, Result, fail
@@ -400,6 +401,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         result = _usage_result(e)
     except ConfigError as e:
         result = fail("invalid_config", str(e), exit=USAGE, next=["guide", "auth"]).result
+    except UnsafeDir as e:
+        result = fail("unsafe_config_dir", str(e), next=["guide", "auth"]).result
     except Exit as e:
         result = e.result
     except KeyboardInterrupt:

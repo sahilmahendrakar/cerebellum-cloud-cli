@@ -23,16 +23,40 @@ class UnsafeFile(Exception):
     """A secrets file c2 refuses to use (a symlink, or not a regular file)."""
 
 
+class UnsafeDir(Exception):
+    """A config folder c2 refuses to keep keys in: another user's, or open to others and impossible to tighten."""
+
+
 def _posix() -> bool:
     return sys.platform != "win32"
 
 
 def ensure_dir(path: str) -> None:
     os.makedirs(path, mode=0o700, exist_ok=True)
-    if _posix():
+    check_dir(path)
+
+
+def check_dir(path: str) -> None:
+    """On POSIX: the folder must be this user's, and private (tightened to 0700 when it isn't). Raises UnsafeDir.
+
+    Nothing is skipped quietly: a folder another user owns could be swapped or read by them, so c2 refuses it.
+    """
+    if not _posix():
+        return
+    try:
         st = os.stat(path)
-        if st.st_uid == os.getuid() and stat.S_IMODE(st.st_mode) & 0o077:
+    except FileNotFoundError:
+        return
+    if not stat.S_ISDIR(st.st_mode):
+        raise UnsafeDir(f"{path} isn't a folder.")
+    if st.st_uid != os.getuid():
+        raise UnsafeDir(f"{path} belongs to another user, so c2 won't keep keys there. Set C2_CONFIG_DIR to a folder of your own.")
+    if stat.S_IMODE(st.st_mode) & 0o077:
+        try:
             os.chmod(path, 0o700)
+        except OSError as e:
+            raise UnsafeDir(f"{path} is open to other users and couldn't be made private ({e.strerror or e}). "
+                            "Fix its permissions (chmod 700) or set C2_CONFIG_DIR.") from None
 
 
 def _check(path: str) -> bool:
@@ -57,6 +81,7 @@ class Store:
         self.warn = warn
 
     def _load(self) -> Dict[str, Any]:
+        check_dir(self.dir)
         if not _check(self.path):
             return {}
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)

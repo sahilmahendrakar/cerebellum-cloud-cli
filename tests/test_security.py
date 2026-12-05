@@ -8,7 +8,7 @@ import stat
 import sys
 import unittest
 
-from tests.base import CliTest
+from tests.base import ROOT, CliTest
 from tests.stub_api import Stub
 
 EVERY_COMMAND = [
@@ -83,6 +83,41 @@ class SecretFiles(CliTest):
         os.chmod(self.cfg, 0o755)
         self.c2("whoami")
         self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+
+    @unittest.skipIf(sys.platform == "win32", "POSIX owners and modes")
+    def test_a_config_folder_of_another_user_is_refused(self) -> None:
+        if os.geteuid() == 0:
+            import pwd
+            cfg = os.path.join(self.tmp, "theirs")
+            os.makedirs(cfg)
+            os.chown(cfg, pwd.getpwnam("nobody").pw_uid, -1)
+        else:
+            cfg = "/"  # root's; c2 must refuse it before trying anything there
+        for args in (["login"], ["whoami"], ["logout"]):
+            with self.subTest(args=args):
+                r = self.c2(*args, C2_CONFIG_DIR=cfg)
+                self.assertEqual(r.code, 1, r.out + r.err)
+                self.assertContract(r)
+                self.assertEqual(r.field("error"), "unsafe_config_dir")
+                self.assertIn("belongs to another user", r.field("message") or "")
+        self.assertEqual(self.stub.seen("POST", "/v1/auth/device"), [])
+
+    @unittest.skipIf(sys.platform == "win32", "POSIX owners and modes")
+    def test_a_config_folder_that_cant_be_made_private_is_refused(self) -> None:
+        from unittest import mock
+
+        sys.path.insert(0, os.path.join(ROOT, "src"))
+        from c2 import credentials
+
+        d = os.path.join(self.tmp, "open")
+        os.makedirs(d)
+        os.chmod(d, 0o777)
+        with mock.patch("os.chmod", side_effect=PermissionError(1, "Operation not permitted")):
+            with self.assertRaises(credentials.UnsafeDir) as cm:
+                credentials.Store(d, "credentials.json", lambda m: None).get("https://api.example/v1")
+        self.assertIn("couldn't be made private", str(cm.exception))
+        credentials.Store(d, "credentials.json", lambda m: None).get("https://api.example/v1")
+        self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700)  # tightened when it can be
 
     @unittest.skipIf(sys.platform == "win32", "symlinks need privileges on Windows")
     def test_symlinked_credentials_are_refused(self) -> None:
