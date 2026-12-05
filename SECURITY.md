@@ -3,8 +3,7 @@
 ## Report a vulnerability by email
 
 Write to founders@cerebellumlabs.ai with what you found, how to reproduce it, and the c2 version (`c2 --version`).
-Please don't open a public issue for a security problem. We reply within three working days and tell you what we
-will do and when.
+Please don't open a public issue for a security problem.
 
 ## What c2 does with keys
 
