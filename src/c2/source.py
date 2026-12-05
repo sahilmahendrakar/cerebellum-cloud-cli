@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
-from typing import List, Optional, Union
+from typing import List, Union
 from urllib.parse import urlsplit
 
 from c2.text import add_secret
@@ -73,6 +73,3 @@ def parse(args: List[str]) -> Source:
         add_secret(a)
     return Source(args, links=True)
 
-
-def default_name_needed(src: Source, name: Optional[str]) -> bool:
-    return src.links and not name

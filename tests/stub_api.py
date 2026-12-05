@@ -182,6 +182,7 @@ class Stub:
         self.idempotency: Dict[str, Dict[str, Any]] = {}
         self.revision = 0
         self.base_url = BASE_URL
+        self.name_prefix = ""  # the server's default-name rule, changed: c2 must not depend on a copy of it
         self.server: Optional[ThreadingHTTPServer] = None
 
     # ---------------------------------------------------------------------------------------------- setup
@@ -373,7 +374,7 @@ class Stub:
     def inspection(self, source: str) -> Dict[str, Any]:
         """openapi.ts INSPECTION_EXAMPLE, with the GGUF, blocked and review variants objects.ts makes."""
         gguf = "gguf" in source.lower()
-        name = slugify(source.split("@")[0].split("/")[-1])
+        name = self.name_prefix + slugify(source.split("@")[0].split("/")[-1])
         base = {
             "object": "inspection", "id": "i_3k9x2m4q7p1a", "status": "done", "deploys": "now", "suggested_name": name,
             "kind": "full_finetune", "base": "Qwen3.5 9B", "base_repo": "Qwen/Qwen3.5-9B", "params_b": 9.0 if gguf else 9.65,
@@ -767,7 +768,7 @@ class _Handler(BaseHTTPRequestHandler):
             source = {"type": "hf", "repo": repo, "revision": rev}
         else:
             return self.error(400, "invalid_request", "Send `source`: a Hugging Face repo such as acme/receipts-9b, or download links.", param="source")
-        name = body.get("name") or slugify((repo or "").split("/")[-1])
+        name = body.get("name") or st.name_prefix + slugify((repo or "").split("/")[-1])
         if not SLUG_RE.match(name):
             return self.error(400, "invalid_request", "`name` must be 1 to 63 lowercase letters, digits, dots, dashes or underscores, "
                               "starting and ending with a letter or digit.", param="name")

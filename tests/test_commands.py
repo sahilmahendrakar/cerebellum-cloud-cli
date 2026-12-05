@@ -68,7 +68,19 @@ class Deploy(Signed):
             self.assertContract(r)
             self.assertEqual(r.field("error"), "repo_not_found")
             self.assertEqual(r.field("link"), f"{SITE}/cloud/auth/hf/link/?next=%2Fcloud%2Fdevice%2F")
-            self.assertEqual(r.next, "c2 deploy acme/private-9b")
+            self.assertEqual(r.next, "c2 deploy acme/private-9b --name private-9b")
+
+    def test_redeploy_from_status_keeps_the_name_whatever_the_api_naming_rule(self) -> None:
+        # the model was deployed under a name the API would not pick by itself (its rule differs from any copy)
+        self.stub.hf_linked = False
+        self.stub.name_prefix = "v2-"
+        self.run_c2("deploy", "acme/private-9b", "--name", "private-9b")
+        r = self.run_c2("status", "private-9b")
+        self.assertEqual(r.code, 3, r.out)
+        self.assertEqual(r.next, "c2 deploy acme/private-9b --name private-9b")
+        # inspect: the API's suggested_name is its default, so the deploy it names needs no --name
+        r = self.run_c2("inspect", "acme/receipts-9b-GGUF")
+        self.assertEqual(r.next, "c2 deploy acme/receipts-9b-GGUF")
 
     def test_failed_deploy_retries_with_the_same_command(self) -> None:
         r = self.run_c2("deploy", "acme/flaky-9b", "--wait")
@@ -76,7 +88,7 @@ class Deploy(Signed):
         self.assertContract(r)
         self.assertEqual(r.field("status"), "failed (step 4 of 5: starting the engine)")
         self.assertEqual(r.field("error"), "deploy_failed")
-        self.assertEqual(r.next, "c2 deploy acme/flaky-9b")
+        self.assertEqual(r.next, "c2 deploy acme/flaky-9b --wait")  # the user's own command, run again
         r = self.run_c2("deploy", "acme/flaky-9b", "--wait")
         self.assertEqual(r.code, 0, r.out)
         self.assertTrue((r.field("status") or "").startswith("ready"))

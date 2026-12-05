@@ -28,32 +28,14 @@ def valid_source(value: object) -> Optional[str]:
     return _source(value)
 
 
-def slugify(raw: str) -> str:
-    """The API's default model name for a repo (toModelSlug)."""
-    s = re.sub(r"[^a-z0-9._-]+", "-", raw.lower())
-    s = re.sub(r"-{2,}", "-", s)
-    s = re.sub(r"^[^a-z0-9]+", "", s)[:63]
-    return re.sub(r"[-._]+$", "", s)
+def deploy_cmd(source: str, name: Optional[str], review: bool = False, default: Optional[str] = None) -> List[str]:
+    """``c2 deploy SOURCE [--name NAME] [--request-review]``.
 
-
-def default_name(source: str) -> Optional[str]:
-    """The name the API gives a deploy of ``source`` when no name is sent (None for download links)."""
-    s = source.strip()
-    if s.lower().startswith("hf:"):
-        s = s[3:]
-    m = re.match(r"^https?://(?:www\.)?huggingface\.co/([^/?#\s]+)/([^/?#\s]+)", s, re.I)
-    if m:
-        return slugify(m.group(2)) or "my-model"
-    if "://" in s:
-        return None
-    repo = s[: s.rfind("@")] if s.rfind("@") > 0 else s
-    parts = repo.split("/")
-    return (slugify(parts[1]) or "my-model") if len(parts) == 2 else None
-
-
-def deploy_cmd(source: str, name: Optional[str], review: bool = False) -> List[str]:
+    ``--name`` is left out only when ``default`` says the API itself gives that name to the source (its
+    ``suggested_name``). c2 keeps no copy of the API's naming rule: when it can't tell, it names the model.
+    """
     cmd = ["deploy", source]
-    if name and name != default_name(source):
+    if name and name != default:
         cmd += ["--name", name]
     if review:
         cmd.append("--request-review")

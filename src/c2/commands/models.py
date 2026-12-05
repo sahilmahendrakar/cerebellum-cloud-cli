@@ -88,10 +88,11 @@ def outcome(ctx: Ctx, r: Result, m: Dict[str, Any], source: Optional[Source], *,
         for b in lst(err, "blockers")[:8]:
             if isinstance(b, dict):
                 r.add("blocker", f"{safe_code(s(b, 'code'), 'unknown')}: {s(b, 'message') or ''}", 300)
-        again = deploy_cmd(source.shown, name) if source and not source.links else None
-        step = ctx.step_for(api_next, code, again or list(ctx.self_cmd) if source else ["status", name])
-        if step.kind == "person" and again and ctx.self_cmd[:1] != ["deploy"]:
-            # after the person acts (connects Hugging Face, adds credits), the deploy is what runs again, not `status`
+        again = _redeploy(ctx, source, name)
+        step = ctx.step_for(api_next, code, again or ["status", name])
+        if again and (step.kind == "person" or (step.kind == "run" and list(step.cmd or [])[:1] == ["deploy"])):
+            # after the person acts (connects Hugging Face, adds credits), or for the API's own retry call, the
+            # deploy runs again: in the words the user used when they ran it, else built from the API's fields
             step.cmd = again
         _apply(r, step)
         if step.kind != "person":
@@ -101,9 +102,8 @@ def outcome(ctx: Ctx, r: Result, m: Dict[str, Any], source: Optional[Source], *,
         r.error = {"code": "needs_review", "message": s(m, "status_message") or "This model needs our review before it can deploy."}
         r.add("error", "needs_review", 80)
         r.add("note", "Submitting asks Cerebellum to review it by hand. Ask the person before you submit it.")
-        step = ctx.step_for(api_next, "needs_review", deploy_cmd(source.shown, name, True) if source else ["status", name])
-        if source and source.links:
-            step.cmd = ["deploy", "<the same download links>", "--name", name, "--request-review"]
+        step = ctx.step_for(api_next, "needs_review", ["status", name])
+        step.cmd = _redeploy(ctx, source, name, review=True) or ["status", name]
         r.add("hint", step.hint, 300)
         r.next = step.cmd
         r.exit = FAILED
@@ -114,6 +114,30 @@ def outcome(ctx: Ctx, r: Result, m: Dict[str, Any], source: Optional[Source], *,
     elif step.kind != "person":
         step.cmd = ["status", name]  # requested, waitlisted, or a status this version doesn't know
     _apply(r, step)
+
+
+def _redeploy(ctx: Ctx, source: Optional[Source], name: str, review: Optional[bool] = None) -> Optional[Cmd]:
+    """The deploy to run again. In a deploy: the user's own command (``review`` sets --request-review and drops
+    --wait). Elsewhere: ``c2 deploy SOURCE --name NAME`` from the API's source and name. None for links."""
+    if ctx.self_cmd[:1] == ["deploy"]:
+        cmd = list(ctx.self_cmd)
+        if review is None:
+            return cmd
+        out: List[Any] = []
+        skip = False
+        for t in cmd:
+            if skip:
+                skip = False
+            elif t in ("--wait", "--request-review"):
+                pass
+            elif t == "--timeout":
+                skip = True
+            else:
+                out.append(t)
+        return out + (["--request-review"] if review else [])
+    if source and not source.links and name:
+        return deploy_cmd(source.shown, name, bool(review))
+    return None
 
 
 def _apply(r: Result, step) -> None:
@@ -393,14 +417,15 @@ def inspect(ctx: Ctx, src: Source) -> Result:
     suggested = valid_name(m.get("suggested_name"))
     if deploys == "now":
         r.add("deploys", "yes, at once")
-        step = ctx.step_for(m.get("next"), "deploy", deploy_cmd(src.shown, suggested))
-        r.next = step.cmd if not src.links else ["deploy", "<the same download links>", "--name", suggested or "NAME"]
+        # the API's next call is this deploy; suggested_name is the name it gives the source, so no --name is needed
+        r.next = (deploy_cmd(src.shown, suggested, default=suggested) if not src.links
+                  else ["deploy", "<the same download links>", "--name", suggested or "NAME"])
         return r
     if deploys == "needs_review":
         r.add("deploys", "after our review (not at once)")
         r.add("summary", s(m, "summary"), 400)
         r.add("note", "Submitting asks Cerebellum to review it by hand. Ask the person before you submit it.")
-        r.next = deploy_cmd(src.shown, suggested, True)
+        r.next = deploy_cmd(src.shown, suggested, True, default=suggested)
         return r
     err = d(m, "error")
     code = safe_code(s(err, "code"), "not_deployable")

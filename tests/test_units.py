@@ -23,7 +23,8 @@ class NextStep(unittest.TestCase):
             (("GET", "/v1/models"), ["status"]),
             (("POST", "/v1/models", {"source": "acme/receipts-9b"}), ["deploy", "acme/receipts-9b"]),
             (("POST", "/v1/models", {"source": "acme/receipts-9b", "name": "rx"}), ["deploy", "acme/receipts-9b", "--name", "rx"]),
-            (("POST", "/v1/models", {"source": "acme/receipts-9b", "name": "receipts-9b"}), ["deploy", "acme/receipts-9b"]),
+            # c2 doesn't copy the API's default-name rule, so a name the API sends is always kept
+            (("POST", "/v1/models", {"source": "acme/receipts-9b", "name": "receipts-9b"}), ["deploy", "acme/receipts-9b", "--name", "receipts-9b"]),
             (("POST", "/v1/models", {"source": "acme/x", "request_review": True}), ["deploy", "acme/x", "--request-review"]),
             (("DELETE", "/v1/models/receipts-9b"), ["delete", "receipts-9b", "--yes"]),
             (("POST", "/v1/inspect", {"source": "acme/receipts-9b"}), ["inspect", "acme/receipts-9b"]),
@@ -60,15 +61,11 @@ class NextStep(unittest.TestCase):
     def test_a_hostile_name_in_a_deploy_call_is_dropped(self) -> None:
         self.assertEqual(self.call("POST", "/v1/models", {"source": "acme/x", "name": "--yes"}), ["deploy", "acme/x"])
 
-    def test_slugify_and_default_name(self) -> None:
-        self.assertEqual(nextstep.slugify("Qwen3.5-9B_Receipts"), "qwen3.5-9b_receipts")
-        self.assertEqual(nextstep.slugify("--A  b--"), "a-b")
-        self.assertEqual(nextstep.slugify("x" * 80), "x" * 63)
-        self.assertEqual(nextstep.default_name("acme/Receipts-9B"), "receipts-9b")
-        self.assertEqual(nextstep.default_name("hf:acme/receipts-9b@v2"), "receipts-9b")
-        self.assertEqual(nextstep.default_name("https://huggingface.co/acme/receipts-9b/tree/main"), "receipts-9b")
-        self.assertEqual(nextstep.default_name("acme/___"), "my-model")
-        self.assertIsNone(nextstep.default_name("https://files.example/a.safetensors"))
+    def test_deploy_cmd_names_the_model_unless_the_api_said_it_is_the_default(self) -> None:
+        self.assertEqual(nextstep.deploy_cmd("acme/x-9b", "x-9b"), ["deploy", "acme/x-9b", "--name", "x-9b"])
+        self.assertEqual(nextstep.deploy_cmd("acme/x-9b", "x-9b", default="x-9b"), ["deploy", "acme/x-9b"])
+        self.assertEqual(nextstep.deploy_cmd("acme/x-9b", "x", True, default="x-9b"), ["deploy", "acme/x-9b", "--name", "x", "--request-review"])
+        self.assertFalse(hasattr(nextstep, "slugify"))  # no copy of the API's naming rule
 
     def test_safe_link(self) -> None:
         self.assertEqual(nextstep.safe_link("https://cerebellumlabs.ai/cloud/billing"), "https://cerebellumlabs.ai/cloud/billing")
