@@ -76,6 +76,18 @@ class Contract(CliTest):
         self.assertIn("management keys", block)
         self.assertIn("Only a person can revoke one, on the Keys page", block)
 
+    def test_release_pins_the_backend_and_publishes_only_from_main(self) -> None:
+        for p in ("pyproject.toml", os.path.join("packages", "cerebellum-cloud", "pyproject.toml")):
+            with open(os.path.join(ROOT, p), encoding="utf-8") as f:
+                self.assertRegex(f.read(), r'(?m)^requires = \["hatchling==\d+\.\d+\.\d+"\]', p)
+        with open(os.path.join(ROOT, ".github", "workflows", "release.yml"), encoding="utf-8") as f:
+            wf = f.read()
+        self.assertIn('git merge-base --is-ancestor "$GITHUB_SHA" origin/main', wf)
+        self.assertLess(wf.index("is-ancestor"), wf.index("uv build"))
+        self.assertIn("environment:\n      name: pypi", wf)
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+            self.assertIn("environment in the repository's settings to require a reviewer", f.read())
+
     def test_version(self) -> None:
         r = self.c2("--version")
         self.assertEqual(r.code, 0)

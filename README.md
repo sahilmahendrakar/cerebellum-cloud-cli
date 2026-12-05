@@ -145,6 +145,13 @@ uvx ruff@0.17.6 check src tests
 `tests/stub_api.py` is a stand-in for the API, written from its public contract. Report security issues as
 described in [SECURITY.md](SECURITY.md).
 
+### Releasing
+
+Push a tag such as `v0.1.0` on a commit of `main`. The release workflow refuses a tag whose commit isn't on
+`main`, checks that the tag matches both versions, runs the tests, builds `c2` and `cerebellum-cloud` once (the
+build backend is pinned to an exact version) and publishes them with PyPI Trusted Publishing. Set the `pypi`
+environment in the repository's settings to require a reviewer, so no tag publishes without a person's approval.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

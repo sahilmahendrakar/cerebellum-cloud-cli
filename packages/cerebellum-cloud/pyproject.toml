@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.27"]
+requires = ["hatchling==1.33.0"]  # exact: the release builds with a known backend
 build-backend = "hatchling.build"
 
 [project]
