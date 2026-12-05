@@ -156,7 +156,7 @@ Commands
   keys list | create NAME | revoke ID    inference keys for apps
   billing [add AMOUNT]                   balance, or a checkout link
   guide [deploy|call|errors|auth]        the playbook for agents
-  skill install [--project] | show      the playbook as a skill for agents
+  skill install [--project] | show       c2 as a skill for coding agents
 
 Options: --json (one JSON object), --version, -h/--help (also per command)
 Environment: C2_API_KEY, C2_API_URL, C2_CONFIG_DIR, C2_DEBUG=1

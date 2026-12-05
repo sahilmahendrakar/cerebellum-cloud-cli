@@ -22,8 +22,8 @@ yet: ask the person to push it to a Hugging Face repo first.
 
 ## Running c2
 
-Run `c2` when it is on the PATH. Otherwise put `uvx` in front of every command (`uvx c2 guide`), which needs only
-uv and nothing installed. The `next:` lines c2 prints already use the form you ran.
+Run `c2` when it is on the PATH. Otherwise put `uvx` in front of every command (`uvx c2 guide`): uvx runs c2
+without installing it. The `next:` lines c2 prints already use the form you ran.
 
 Read `c2 guide` once before the first deploy. It is the playbook for the installed version of c2.
 
