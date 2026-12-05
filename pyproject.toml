@@ -39,7 +39,7 @@ path = "src/c2/__init__.py"
 packages = ["src/c2"]
 
 [tool.hatch.build.targets.sdist]
-include = ["/src/c2", "/tests", "/skills", "/README.md", "/LICENSE", "/SECURITY.md", "/CHANGELOG.md"]
+include = ["/src/c2", "/tests", "/skills", "/.claude-plugin", "/scripts", "/docs", "/README.md", "/LICENSE", "/SECURITY.md", "/CHANGELOG.md"]
 
 [tool.ruff]
 line-length = 140

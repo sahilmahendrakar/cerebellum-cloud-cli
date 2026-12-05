@@ -23,3 +23,35 @@ Rules the tests enforce (`tests/test_skill_file.py`): the format above, every `c
 with c2's own parser and passes its argument checks, no prices, limits, timings or model names, and the copy
 packaged in `src/c2/skill/SKILL.md` is byte for byte the same file. Edit `skills/cerebellum-cloud/SKILL.md`,
 then copy it over the packaged one.
+
+## The Claude Code plugin
+
+The repository root is also a Claude Code plugin and a one-plugin marketplace:
+
+- `.claude-plugin/plugin.json` names the plugin `cerebellum-cloud`. Its skill loads from the default `skills/`
+  folder, so the manifest lists no components. `version` is c2's version (a test keeps them equal): Claude Code
+  keeps users on a pinned version until it changes, so plugin users get the skill of each c2 release. Leave
+  `version` out of both files instead if the plugin should follow every commit.
+  [Plugin manifest reference](https://code.claude.com/docs/en/plugins-reference),
+  [Plugin loading reference](https://code.claude.com/docs/en/plugins/loading.md) ("How Claude Code computes the version").
+- `.claude-plugin/marketplace.json` is the marketplace `cerebellumlabs` with one entry whose `source` is `./`,
+  the repository root. [Marketplace reference](https://code.claude.com/docs/en/plugins/marketplace-reference.md).
+- `claude plugin validate .` passes on Claude Code 2.1.337, also with `--strict`, with one warning: there is
+  no icon for a directory listing yet. `tests/test_plugin.py` checks the documented fields without Claude Code.
+
+Installing it ([Install and manage plugins](https://code.claude.com/docs/en/plugins/install.md)):
+
+```sh
+claude plugin install cerebellum-cloud --marketplace cerebellumlabs/c2   # from a shell, Claude Code 2.1.292 or later
+```
+
+In a session: `/plugin install cerebellum-cloud --marketplace cerebellumlabs/c2` (2.1.275 or later), or
+`/plugin marketplace add cerebellumlabs/c2` and then `/plugin install cerebellum-cloud@cerebellumlabs`.
+Third-party marketplaces don't auto-update by default; `claude plugin update cerebellum-cloud@cerebellumlabs`
+updates it. Once the plugin is listed in Anthropic's directory, it can move to the official marketplace.
+
+## The repository slug
+
+`cerebellumlabs/c2` is not final. It is defined once, as `__repo__` in `src/c2/__init__.py`;
+`python scripts/set_repo_slug.py OWNER/NAME` rewrites every file that repeats it (the list is in the script),
+and `tests/test_plugin.py` fails when a copy disagrees or a new file mentions it without being on that list.

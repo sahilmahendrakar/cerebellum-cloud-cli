@@ -1,0 +1,17 @@
+{
+  "name": "cerebellumlabs",
+  "description": "Cerebellum Cloud for Claude Code: the cerebellum-cloud skill, which deploys and calls fine-tuned models with the c2 CLI.",
+  "owner": {
+    "name": "Cerebellum Labs, Inc.",
+    "email": "founders@cerebellumlabs.ai"
+  },
+  "plugins": [
+    {
+      "name": "cerebellum-cloud",
+      "source": "./",
+      "description": "Deploy a fine-tuned model on Cerebellum Cloud, test it, and call it with any OpenAI SDK, through the c2 CLI.",
+      "category": "deployment",
+      "tags": ["fine-tuning", "deploy", "inference", "openai-compatible"]
+    }
+  ]
+}
