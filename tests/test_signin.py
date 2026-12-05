@@ -198,6 +198,22 @@ class EnvironmentKey(CliTest):
         self.assertEqual(r.code, 0)
         self.assertEqual(r.field("balance"), "unknown (it needs a management key)")
 
+    def test_inference_key_lists_ready_models_when_it_may_not_list_all(self) -> None:
+        sk = self.stub.add_key("inference")
+        self.stub.add_model("receipts-9b", "acme/receipts-9b")
+        self.stub.add_model("other-9b", "acme/other-9b", plan="stall")
+        self.stub.fault("/v1/models", method="GET", status=403, code="key_scope", message="This route needs a management key.")
+        r = self.c2("status", C2_API_KEY=sk)
+        self.assertEqual(r.code, 0, r.out)
+        self.assertContract(r)
+        self.assertIn("receipts-9b", r.out)
+        self.assertNotIn("other-9b", r.out)
+        self.assertEqual(r.field("note"), "This key lists ready models only; a management key lists every model and the balance.")
+        self.assertEqual(r.field("balance"), "unknown (it needs a management key)")
+        self.assertEqual(r.next, "c2 invoke receipts-9b \"Say hello\"")
+        gets = [x["query"] for x in self.stub.seen("GET", "/v1/models") if x["path"] == "/v1/models"]
+        self.assertEqual(gets, [{"status": "all"}, {}])
+
     def test_env_key_with_control_characters_is_refused_locally(self) -> None:
         r = self.c2("status", C2_API_KEY="cb_mk_abc\r\nX-Evil: 1")
         self.assertEqual(r.code, 1)

@@ -32,7 +32,8 @@ CI and cloud agents
   A person makes a management key on the Keys page ("Can deploy and delete
   models") and stores it as the secret C2_API_KEY. C2_API_KEY wins over a
   saved sign-in and is never saved. An inference key in C2_API_KEY can run
-  status, invoke and env (without --write), but not deploy.
+  status (without the balance), invoke and env (without --write), but not
+  deploy.
 
 Checking and signing out
   c2 whoami       account, balance, key kind and expiry, Hugging Face link

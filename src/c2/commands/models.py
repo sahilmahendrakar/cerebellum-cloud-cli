@@ -306,10 +306,18 @@ def _repeatable(src: Dict[str, Any]) -> Optional[str]:
 
 
 def status_all(ctx: Ctx) -> Result:
+    ready_only = False
     try:
         models = ctx.call("GET", "/models", query={"status": "all"}).body
     except ApiError as e:
-        raise ctx.api_failure(e) from None
+        if e.code != "key_scope":
+            raise ctx.api_failure(e) from None
+        # a key that may not list everything (an inference key, where the API says so) still lists ready models
+        ready_only = True
+        try:
+            models = ctx.call("GET", "/models").body
+        except ApiError as e2:
+            raise ctx.api_failure(e2) from None
     data = [x for x in lst(models, "data") if isinstance(x, dict)]
     balance: Optional[Dict[str, Any]] = None
     try:
@@ -318,7 +326,9 @@ def status_all(ctx: Ctx) -> Result:
     except ApiError as e:
         if e.code not in ("key_scope",):
             raise ctx.api_failure(e) from None
-    r = Result(status="listed", data={"models": data, "balance": balance})
+    r = Result(status="listed", data={"models": data, "balance": balance, "ready_only": ready_only})
+    if ready_only:
+        r.add("note", "This key lists ready models only; a management key lists every model and the balance.")
     if data:
         rows: List[List[str]] = [["NAME", "STATUS", "SIZE", "PRICE IN/OUT PER 1M"]]
         for m in data[:20]:
