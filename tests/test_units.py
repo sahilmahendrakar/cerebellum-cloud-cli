@@ -8,8 +8,8 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
-from c2 import agent, config, fmt, nextstep, source, text  # noqa: E402
-from c2.output import Raw, quote  # noqa: E402
+from c2 import agent, config, fmt, nextstep, source, text
+from c2.output import Raw, quote
 
 
 class NextStep(unittest.TestCase):

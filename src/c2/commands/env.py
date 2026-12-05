@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import os
-from urllib.parse import urlsplit
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlsplit
 
 from c2 import dotenv, fmt
-from c2.context import Ctx
-from c2.fmt import lst, s
 from c2.auth import TOKEN_RE
 from c2.config import is_local
+from c2.context import Ctx
+from c2.fmt import lst, s
 from c2.http import ApiError
 from c2.output import Raw, Result, fail
 from c2.text import add_secret, clean

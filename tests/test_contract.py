@@ -9,9 +9,9 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
-import c2  # noqa: E402
-from c2.help import COMMANDS  # noqa: E402
-from tests.base import ROOT, CliTest  # noqa: E402
+import c2
+from c2.help import COMMANDS
+from tests.base import ROOT, CliTest
 
 
 class Contract(CliTest):

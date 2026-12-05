@@ -12,8 +12,8 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
-from c2 import dotenv  # noqa: E402
-from tests.base import CliTest  # noqa: E402
+from c2 import dotenv
+from tests.base import CliTest
 
 KEY = "CEREBELLUM_API_KEY"
 
