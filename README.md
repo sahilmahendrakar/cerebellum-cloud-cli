@@ -55,8 +55,8 @@ gitignore: .env is ignored
 next: c2 guide call
 ```
 
-While `--wait` runs, progress goes to stderr. Without `--wait`, `c2 deploy` returns at once and
-`c2 status receipts-9b --wait` picks the deploy up. Your app then calls the model with any OpenAI SDK, using the
+While `--wait` runs, progress goes to stderr. Without `--wait`, `c2 deploy` returns once the API has read the
+model (within its 50-second budget, usually well under it) and `c2 status receipts-9b --wait` picks the deploy up. Your app then calls the model with any OpenAI SDK, using the
 three variables in `.env`; `c2 guide call` shows the code.
 
 ## Every command

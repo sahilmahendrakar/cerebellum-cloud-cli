@@ -139,6 +139,39 @@ class Deploy(Signed):
         self.assertEqual(body, {"source": "acme/receipts-9b@v2", "name": "receipts-v2", "wait": 20})
 
 
+    def test_inspecting_first_then_prints_what_was_found(self) -> None:
+        # the API answers the POST with `status: inspecting` (nothing known yet); deploy keeps reading the model
+        self.stub.post_hold_s = 0.2
+        self.stub.inspect_s = 2.5
+        r = self.run_c2("deploy", "acme/receipts-9b")
+        self.assertEqual(r.code, 0, r.out + r.err)
+        self.assertContract(r)
+        self.assertEqual(r.field("detected"), "full fine-tune of Qwen3.5 9B (9.65B parameters)")
+        self.assertEqual(r.field("weights"), "safetensors, bf16, 18.1 GB")
+        self.assertEqual(r.field("price"), "$0.75 in, $2.25 out per 1M tokens")
+        self.assertTrue((r.field("status") or "").startswith("importing"), r.out)
+        self.assertEqual(r.next, "c2 status receipts-9b --wait")
+        self.assertTrue(any("wait" in x["query"] for x in self.stub.seen("GET", "/v1/models/receipts-9b")))
+
+    def test_inspecting_first_then_blocked(self) -> None:
+        self.stub.post_hold_s = 0.2
+        self.stub.inspect_s = 1.5
+        r = self.run_c2("deploy", "acme/blocked-9b")
+        self.assertEqual(r.code, 1, r.out)
+        self.assertEqual(r.field("error"), "not_deployable")
+
+    def test_inspecting_past_the_budget_says_so(self) -> None:
+        self.stub.post_hold_s = 0.2
+        self.stub.inspect_s = 600
+        r = self.run_c2("deploy", "acme/receipts-9b", _C2_BUDGET_S="8")
+        self.assertEqual(r.code, 0, r.out)
+        self.assertContract(r)
+        self.assertEqual(r.field("status"), "inspecting (step 1 of 5: reading the model)")
+        self.assertIn("still reading the model", r.field("note") or "")
+        self.assertIsNone(r.field("detected"))
+        self.assertEqual(r.next, "c2 status receipts-9b --wait")
+
+
 class Inspect(Signed):
     def test_gguf(self) -> None:
         r = self.run_c2("inspect", "acme/receipts-9b-GGUF")

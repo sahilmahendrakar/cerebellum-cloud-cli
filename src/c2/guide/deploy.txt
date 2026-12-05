@@ -15,7 +15,9 @@ What deploy prints
   Check a source first, deploying nothing:  c2 inspect acme/receipts-9b
 
 Following a deploy
-  c2 deploy returns at once with `status: importing`. Then:
+  c2 deploy returns once the API has read the model (within 50 seconds,
+  usually well under), with what it found and `status: importing`. If the
+  reading takes longer, it says `status: inspecting`. Either way, then:
     c2 status receipts-9b --wait
   It prints each step on stderr and stops when the model is ready (exit 0),
   failed (exit 1), needs a person (exit 3), or after 15 minutes (exit 4).

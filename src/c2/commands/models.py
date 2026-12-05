@@ -158,12 +158,14 @@ def _mark(m: Dict[str, Any]) -> Tuple[Optional[str], Optional[float], Optional[s
     return s(m, "status"), n(st, "n"), s(st, "key")
 
 
-def follow(ctx: Ctx, name: str, m: Optional[Dict[str, Any]], minutes: float) -> Tuple[Dict[str, Any], str]:
+def follow(ctx: Ctx, name: str, m: Optional[Dict[str, Any]], minutes: float,
+           moving: Tuple[str, ...] = MOVING) -> Tuple[Dict[str, Any], str]:
     """Long-polls GET /v1/models/{name}?wait=50 until the model stops moving. Returns (model, how).
 
     A wait the API answers early with nothing changed (it holds at most five long polls per account, and answers
     at once without a free slot) is followed by a pause before the next poll: 3 s, growing to 10 s, back to 3 s
-    after a change. So a wait never turns into a busy loop.
+    after a change. So a wait never turns into a busy loop. ``moving``: the statuses to keep waiting through
+    (``("inspecting",)`` for a deploy without --wait, which stops once the inspection has an answer).
     """
     deadline = time.monotonic() + minutes * 60
     started = time.monotonic()
@@ -184,7 +186,7 @@ def follow(ctx: Ctx, name: str, m: Optional[Dict[str, Any]], minutes: float) -> 
             if m is None:
                 raise NetError("timeout", "The API didn't answer before the wait ended.")
         report(m)
-        while s(m, "status") in MOVING:
+        while s(m, "status") in moving:
             left = deadline - time.monotonic()
             if left < 2:
                 return m, "timeout"
@@ -198,7 +200,7 @@ def follow(ctx: Ctx, name: str, m: Optional[Dict[str, Any]], minutes: float) -> 
             report(m)
             if changed:
                 pause = 0.0
-            elif time.monotonic() - asked < hold - 1 and s(m, "status") in MOVING:
+            elif time.monotonic() - asked < hold - 1 and s(m, "status") in moving:
                 pause = min(10.0, pause * 1.5) if pause else 3.0
                 time.sleep(max(0.0, min(pause, deadline - time.monotonic() - 1)))
     except KeyboardInterrupt:
@@ -234,23 +236,39 @@ def deploy(ctx: Ctx, src: Source, name: Optional[str], wait: bool, review: bool,
     m = resp.body if isinstance(resp.body, dict) else {}
     model = s(m, "name") or name or ""
     ctx.model = model
+    how = "done"
+    if wait and s(m, "status") in MOVING:
+        m, how = _follow(ctx, model, m, minutes)
+    elif s(m, "status") == "inspecting" and model:
+        # The API holds the POST for a while, then may answer `inspecting` with nothing known yet. What was found
+        # (and any blocker or review) arrives on a later read, so keep reading inside this command's time budget.
+        m, how = _inspected(ctx, model, m)
     r = Result(data={"model": m})
     r.add("model", model)
     describe(r, m)
-    if wait and s(m, "status") in MOVING:
-        m, how = _follow(ctx, model, m, minutes)
-        r.data["model"] = m
-        outcome(ctx, r, m, src, with_price=False)
-        if how != "done":
-            _stopped(r, how, model, minutes)
-        return r
     outcome(ctx, r, m, src, with_price=False)
+    if wait and how != "done":
+        _stopped(r, how, model, minutes)
+    elif how == "interrupted":
+        r.add("note", "Stopped waiting. The deploy continues.")
+        r.exit = NOT_FINISHED
+    elif how != "done" and s(m, "status") == "inspecting":
+        r.add("note", "The API is still reading the model. The deploy continues; the next command waits for it.")
     return r
 
 
-def _follow(ctx: Ctx, name: str, m: Optional[Dict[str, Any]], minutes: float) -> Tuple[Dict[str, Any], str]:
+def _inspected(ctx: Ctx, name: str, m: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
+    """Reads the model (long polls) until it leaves ``inspecting``, inside the command's budget, keeping 3 s spare."""
+    left = ctx.budget.remaining() - 3
+    if left < 3:
+        return m, "timeout"
+    return _follow(ctx, name, m, left / 60, moving=("inspecting",))
+
+
+def _follow(ctx: Ctx, name: str, m: Optional[Dict[str, Any]], minutes: float,
+            moving: Tuple[str, ...] = MOVING) -> Tuple[Dict[str, Any], str]:
     try:
-        return follow(ctx, name, m, minutes)
+        return follow(ctx, name, m, minutes, moving)
     except ApiError as e:
         raise ctx.api_failure(e) from None
 
