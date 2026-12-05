@@ -1,0 +1,2 @@
+# The skill is installed byte for byte: keep its line endings LF on every platform.
+SKILL.md text eol=lf
