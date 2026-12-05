@@ -115,7 +115,8 @@ class Printer:
     def progress(self, message: str) -> None:
         if self.json_mode:
             return
-        self._write(self.err, clean(message, 300) + "\n")
+        indent = " " * min(8, len(message) - len(message.lstrip(" ")))  # c2's own indent, kept; the text is cleaned
+        self._write(self.err, indent + clean(message, 300) + "\n")
 
     def note(self, message: str) -> None:
         """A one-line note on stderr, in text and JSON mode alike (it never mixes with the JSON on stdout)."""
