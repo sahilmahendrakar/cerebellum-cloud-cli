@@ -16,7 +16,7 @@ class GoldenPath(CliTest):
         self.assertContract(r)
         self.assertEqual(r.lines[0], "status: needs_person")
         self.assertEqual(r.field("ask"), "Open the link and press Approve. New here? Sign up on the same page.")
-        self.assertRegex(r.field("link") or "", r"^https://www\.cerebellumlabs\.ai/cloud/device\?code=[A-Z]{4}-[A-Z]{4}$")
+        self.assertRegex(r.field("link") or "", r"^https://www\.cerebellumlabs\.ai/cloud/device/\?code=[A-Z]{4}-[A-Z]{4}$")
         self.assertEqual(r.field("expires_in"), "10 min")
         self.assertEqual(r.next, "c2 deploy acme/receipts-9b")
         self.assertEqual(self.stub.seen("POST", "/v1/models"), [])

@@ -55,7 +55,7 @@ class Deploy(Signed):
         self.assertEqual(r.code, 3, r.out)
         self.assertContract(r)
         self.assertEqual(r.field("error"), "repo_not_found")
-        self.assertEqual(r.field("link"), f"{SITE}/cloud/auth/hf/link/?next=%2Fcloud%2Fdeploy%2F")
+        self.assertEqual(r.field("link"), f"{SITE}/cloud/auth/hf/link/?next=%2Fcloud%2Fdevice%2F")
         self.assertEqual(r.next, "c2 deploy acme/private-9b")
 
     def test_failed_deploy_retries_with_the_same_command(self) -> None:
@@ -320,8 +320,11 @@ class Account(Signed):
         r = self.run_c2("keys", "revoke", kid)
         self.assertEqual((r.code, r.field("revoked")), (0, kid))
         self.assertTrue(self.stub.keys[inference]["revoked"])
+        other = self.stub.add_key("management", name="laptop")
+        r = self.run_c2("keys", "revoke", self.stub.keys[other]["id"])
+        self.assertEqual((r.code, r.field("error")), (3, "key_scope"))  # only a person revokes another management key
         r = self.run_c2("keys", "revoke", self.stub.keys[self.key]["id"])
-        self.assertEqual((r.code, r.field("error")), (3, "key_scope"))
+        self.assertEqual((r.code, r.field("error")), (1, "key_scope"))
         r = self.run_c2("keys", "revoke", "00000000-0000-0000-0000-000000000000")
         self.assertEqual((r.code, r.field("error"), r.next), (1, "key_not_found", "c2 keys list"))
 

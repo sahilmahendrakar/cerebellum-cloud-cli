@@ -235,7 +235,7 @@ class TerminalSignIn(CliTest):
         text = out.decode("utf-8", "replace").replace("\r\n", "\n")
         self.assertEqual(p.returncode, 0, text)
         self.assertIn("Sign in to Cerebellum Cloud: open this link and press Approve.", text)
-        self.assertIn("https://www.cerebellumlabs.ai/cloud/device?code=", text)
+        self.assertIn("https://www.cerebellumlabs.ai/cloud/device/?code=", text)
         self.assertIn("account: ada@example.com", text)
         self.assertNotIn("status: needs_person", text)
         self.assertTrue(text.rstrip().splitlines()[-1].startswith("next: "))
