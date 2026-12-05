@@ -12,14 +12,16 @@ A saved key the API calls invalid is dropped and sign-in starts again, once per 
 
 from __future__ import annotations
 
+import os
 import re
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, Iterator, Optional
 
-from c2 import __version__
+from c2 import __version__, lock
 from c2.agent import device_name
-from c2.credentials import UnsafeFile
+from c2.credentials import UnsafeFile, ensure_dir
 from c2.fmt import minutes, parse_time
 from c2.http import ApiError, NetError
 from c2.nextstep import safe_link
@@ -214,6 +216,11 @@ def sign_in(ctx: Ctx) -> str:
     if p:
         try:
             state, body, err = _collect(ctx, p)
+            wait = err.retry_after if err and err.retry_after is not None else float(p["interval"])
+            if state == "slow_down" and wait <= 10 and ctx.budget.remaining() > wait + 15:
+                # polled too soon after another run (parallel commands share one code): wait once and ask again
+                time.sleep(wait)
+                state, body, err = _collect(ctx, p)
         except ApiError as e:
             if e.code == "key_limit":
                 raise ctx.api_failure(e) from None
@@ -233,10 +240,30 @@ def sign_in(ctx: Ctx) -> str:
         elif not ctx.interactive:
             raise _needs_person(ctx, p)
     if p is None:
-        p = _start(ctx)
+        with _start_lock(ctx):
+            # inside the lock, look again: a run started at the same time may have started a sign-in, or finished one
+            other = _someone_else_saved(ctx)
+            if other:
+                return other
+            p = _pending(ctx) or _start(ctx)
     if not ctx.interactive:
         raise _needs_person(ctx, p, note)
     return _poll_at_terminal(ctx, p)
+
+
+@contextmanager
+def _start_lock(ctx: Ctx) -> Iterator[None]:
+    """Parallel first runs (an agent starting several commands at once) show one sign-in link, not one each: reading
+    pending.json, starting a code and writing it happen under a lock file in the config folder."""
+    try:
+        ensure_dir(ctx.dir)
+        with lock.held(os.path.join(ctx.dir, "pending.lock"), wait_s=max(1.0, min(25.0, ctx.budget.remaining() - 5))):
+            yield
+    except lock.Busy:
+        raise fail("busy", "Another c2 run is starting a sign-in and hasn't finished.", next=list(ctx.self_cmd)) from None
+    except OSError as e:
+        raise fail("credentials_unwritable", f"Couldn't use the config folder {ctx.dir}: {e.strerror or e}",
+                   next=["guide", "auth"]) from None
 
 
 def _poll_at_terminal(ctx: Ctx, p: Dict[str, Any]) -> str:

@@ -126,6 +126,23 @@ class DeviceFlow(CliTest):
         self.assertEqual(r.code, 0)
         self.assertEqual(r.json["status"], "signed_in")
 
+    def test_parallel_first_runs_show_one_link(self) -> None:
+        self.stub.fault("/v1/auth/device", method="POST", sleep=1.0)  # a slow answer widens the race
+        ps = [subprocess.Popen([sys.executable, "-m", "c2", "whoami"], cwd=self.work, env=self.env(), stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True) for _ in range(6)]
+        outs = [p.communicate(timeout=120) for p in ps]
+        self.assertEqual([p.returncode for p in ps], [3] * 6, outs)
+        self.assertEqual(len(self.stub.seen("POST", "/v1/auth/device")), 1, outs)
+        self.assertEqual(len(self.stub.devices), 1)
+        links = {next(ln for ln in o.splitlines() if ln.startswith("link: ")) for o, _ in outs}
+        self.assertEqual(len(links), 1, links)
+        self.assertFalse(os.path.exists(os.path.join(self.cfg, "pending.lock")))
+        with self.stub.lock:  # the person approves right after the six polls: the next poll would be too soon
+            for d in self.stub.devices.values():
+                d["status"] = "approved"
+        r = self.c2("whoami")
+        self.assertEqual(r.code, 0, r.out + r.err)  # slow_down: c2 waits once and asks again
+
     def test_parallel_collector_reuses_the_saved_key(self) -> None:
         self.c2("whoami")
         self.stub.approve()
