@@ -58,7 +58,9 @@ COMMANDS: Dict[str, Command] = {
     "env": Command(
         "c2 env MODEL [--write FILE] [--new-key]",
         "The endpoint and model name. With --write, also put them and an inference\n"
-        "key in a dotenv file, without showing the key. A key already in the file\nis kept.",
+        "key in a dotenv file, without showing the key. A key already in the file\nis kept. "
+        "In a git repository FILE is added to .gitignore first; if git\nwould still commit it, "
+        "no key is made (file_not_ignored).",
         "c2 env receipts-9b --write .env",
         [("--write FILE", "set CEREBELLUM_API_KEY, _BASE_URL and _MODEL in FILE"),
          ("--new-key", "make a new key even if FILE already has one")],
@@ -97,7 +99,8 @@ COMMANDS: Dict[str, Command] = {
     ),
     "keys": Command(
         "c2 keys list | c2 keys create NAME --write FILE | c2 keys revoke ID",
-        "Inference keys for apps. A new key goes into FILE as CEREBELLUM_API_KEY\nand is never printed.",
+        "Inference keys for apps. A new key goes into FILE as CEREBELLUM_API_KEY\nand is never printed. "
+        "In a git repository FILE is added to .gitignore first.",
         "c2 keys create production --write .env.production",
         [("list", "every key: id, name, kind, created, last used, expiry"),
          ("create NAME --write FILE", "a new inference key, written to FILE"),

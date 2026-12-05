@@ -27,7 +27,9 @@ Where keys live
   or C2_CONFIG_DIR), readable by this user only. It is tied to the API URL it
   came from and is never sent anywhere else.
   App keys: `c2 env MODEL --write .env` and `c2 keys create NAME --write FILE`
-  write an inference key (cb_sk_) into the file and never print it.
+  write an inference key (cb_sk_) into the file and never print it. In a git
+  repository the file is added to .gitignore first; a file git tracks or
+  won't ignore gets no key.
 
 Never in chat
   Don't ask a person for a key, print one, or put one in a command line.

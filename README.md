@@ -60,6 +60,13 @@ While `--wait` runs, progress goes to stderr. Without `--wait`, `c2 deploy` retu
 model (within its 50-second budget, usually well under it) and `c2 status receipts-9b --wait` picks the deploy up. Your app then calls the model with any OpenAI SDK, using the
 three variables in `.env`; `c2 guide call` shows the code.
 
+Inside a git repository, `c2 env --write` and `c2 keys create --write` keep the file out of git before any key is
+made: a file git already ignores is left as it is (`gitignore: .env is ignored`); otherwise c2 adds one line for
+exactly that file to the repository's root `.gitignore` (`gitignore: added /.env to .gitignore`) and asks git
+again. If git still wouldn't ignore it (a `!` rule elsewhere, a `.gitignore` c2 won't edit, a name a `.gitignore`
+line can't hold), c2 takes its line out, makes no key, and fails with `error: file_not_ignored` and the line to
+add by hand. A file git tracks fails with `file_tracked`.
+
 ## Every command
 
 | Command | What it does |

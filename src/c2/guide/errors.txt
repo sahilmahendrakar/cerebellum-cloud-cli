@@ -51,7 +51,7 @@ This machine
   usage, invalid_config  wrong arguments or setting (C2_API_URL): exit 2
   interrupted          stopped by Ctrl-C: running it again is safe
   internal_error       a bug in c2: rerun with C2_DEBUG=1 and report it
-  file_tracked         git tracks that file: untrack it or pick another file
+  file_tracked, file_not_ignored  git could commit the file: do what hint: says
   file_error, file_busy  the file can't be written now (no key was made)
   unsafe_file          the file is a symlink or not a regular text file
   credentials_unwritable, unsafe_config_dir  the config folder can't be used

@@ -17,6 +17,8 @@ import tempfile
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
+from c2 import lock
+
 # What c2 will write as a value: no space, quote, '#', '$', backslash or control character, so a value can't
 # end its line, start another variable, or be expanded by a dotenv loader.
 VALUE_RE = re.compile(r"^[A-Za-z0-9._~:/?&=%+@,-]{1,2048}$")
@@ -191,6 +193,20 @@ def inside_repo(directory: str) -> Optional[str]:
         d = parent
 
 
+def _git_run(git: str, directory: str, *args: str) -> Tuple[int, bytes, str]:
+    """Runs git safely in ``directory``: the exit code (-1: it didn't run), stdout as bytes, and the first line of
+    stderr (or of stdout when stderr is empty) to say why it failed."""
+    try:
+        p = subprocess.run([git, *GIT_SAFE, *args], cwd=directory, env=git_env(), capture_output=True, stdin=subprocess.DEVNULL,
+                           timeout=GIT_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        return -1, b"", "git took too long to answer"
+    except (OSError, subprocess.SubprocessError) as e:
+        return -1, b"", f"git couldn't run ({e.__class__.__name__})"
+    first = (p.stderr.decode("utf-8", "replace").strip().splitlines() or [""])[0]
+    return p.returncode, p.stdout, first or p.stdout.decode("utf-8", "replace").strip()
+
+
 def git_state(path: str) -> GitState:
     """Asks git whether ``path`` is tracked and ignored.
 
@@ -209,15 +225,8 @@ def git_state(path: str) -> GitState:
         return GitState(repo=False, ignored=False, tracked=False, git=False)
 
     def run(*args: str) -> Tuple[int, str]:
-        try:
-            p = subprocess.run([git, *GIT_SAFE, *args], cwd=directory, env=git_env(), capture_output=True, stdin=subprocess.DEVNULL,
-                               timeout=GIT_TIMEOUT_S)
-        except subprocess.TimeoutExpired:
-            return -1, "git took too long to answer"
-        except (OSError, subprocess.SubprocessError) as e:
-            return -1, f"git couldn't run ({e.__class__.__name__})"
-        first = (p.stderr.decode("utf-8", "replace").strip().splitlines() or [""])[0]
-        return p.returncode, first or p.stdout.decode("utf-8", "replace").strip()
+        code, _, why = _git_run(git, directory, *args)
+        return code, why
 
     def failed(why: str) -> GitState:
         cause = why[len("fatal: "):] if why.startswith("fatal: ") else why
@@ -245,4 +254,221 @@ def gitignore_line(path: str, g: GitState) -> str:
         return f"unknown (git isn't installed); keep {shown} out of version control"
     if not g.repo:
         return "not in a git repository"
-    return f"{shown} is ignored" if g.ignored else f"{shown} is NOT ignored by git; add it to .gitignore before committing"
+    return f"{shown} is ignored" if g.ignored else f"{shown} is NOT ignored by git"
+
+
+# ------------------------------------------------------------------------------------------------ .gitignore
+#
+# A key must not sit in a file git would commit. When the target is inside a repository and git neither tracks nor
+# ignores it, c2 adds one anchored line for exactly that file to the repository root's .gitignore, then asks git
+# again; only a file git now ignores gets a key. Anything else fails closed (NotIgnored), and a line c2 added that
+# didn't help is taken out again.
+
+GITIGNORE_SPECIAL = frozenset("\\*?[]!# ")
+
+
+class NotIgnored(Exception):
+    """The file can't be kept out of git. ``line`` is the line to add by hand (None when no line can express the
+    path or git can't say where it goes), ``gitignore`` the .gitignore it belongs in, ``removed`` whether c2 took
+    its own line out again, ``rule`` the rule git says wins."""
+
+    def __init__(self, why: str, line: Optional[str], gitignore: Optional[str], removed: bool = False, rule: str = "",
+                 bad_name: bool = False, overruled: bool = False):
+        self.why = why
+        self.overruled = overruled  # the line was in place and git still didn't ignore the file
+        self.bad_name = bad_name  # the file's own name is the problem: another file would do
+        self.line = line
+        self.gitignore = gitignore
+        self.removed = removed
+        self.rule = rule
+        super().__init__(why)
+
+
+@dataclass
+class Ignored:
+    state: GitState
+    added: bool = False
+    line: Optional[str] = None
+    gitignore: Optional[str] = None
+
+
+def gitignore_pattern(rel: str) -> Optional[str]:
+    """The .gitignore line that matches exactly ``rel`` (a '/'-separated path from the repository's root), anchored
+    to the root, with every character git gives a meaning escaped. None when the path holds a character a line
+    can't carry safely (a newline or another control character, bytes that aren't UTF-8) or isn't a plain path."""
+    if not rel or any(ord(c) < 32 or ord(c) == 127 for c in rel):
+        return None
+    try:
+        rel.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    parts = rel.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        return None
+    return "/" + "/".join("".join("\\" + c if c in GITIGNORE_SPECIAL else c for c in p) for p in parts)
+
+
+def git_root(path: str) -> Tuple[str, Optional[str]]:
+    """The work tree's root folder and ``path`` relative to it ('/'-separated, as git sees it; None when it can't be
+    read as UTF-8). Raises NotIgnored when git can't say."""
+    directory = os.path.dirname(os.path.abspath(path))
+    git = shutil.which("git")
+    if not git:
+        raise NotIgnored("git isn't installed", None, None)
+    tops: List[bytes] = []
+    for arg in ("--show-toplevel", "--show-prefix"):
+        code, out, why = _git_run(git, directory, "rev-parse", arg)
+        if code != 0:
+            raise NotIgnored(f"git couldn't name the repository's root ({why[:160] or 'no answer'})", None, None)
+        tops.append(out[:-1] if out.endswith(b"\n") else out)
+    try:
+        top = tops[0].decode("utf-8")
+    except UnicodeDecodeError:
+        raise NotIgnored("the repository's folder name isn't UTF-8", None, None) from None
+    if not top or "\n" in top or not os.path.isdir(top):
+        raise NotIgnored("git named a repository root that isn't a folder", None, None)
+    try:
+        rel: Optional[str] = tops[1].decode("utf-8") + os.path.basename(path)
+    except UnicodeDecodeError:
+        rel = None
+    return top, rel
+
+
+def _read_gitignore(gi: str) -> Tuple[Optional[bytes], Optional[int]]:
+    """The bytes and mode of ``gi`` (None, None when there is none). Raises NotIgnored for anything c2 won't edit:
+    a symlink, a folder or another non-regular file, a file without its owner's write permission."""
+    try:
+        st = os.lstat(gi)
+    except FileNotFoundError:
+        return None, None
+    if stat.S_ISLNK(st.st_mode):
+        raise NotIgnored(f"{gi} is a symlink, and c2 doesn't edit a file through a symlink", None, gi)
+    if not stat.S_ISREG(st.st_mode):
+        raise NotIgnored(f"{gi} isn't a regular file", None, gi)
+    mode = stat.S_IMODE(st.st_mode)
+    if not mode & stat.S_IWUSR or not os.access(gi, os.W_OK):
+        raise NotIgnored(f"{gi} isn't writable", None, gi)
+    try:
+        fd = os.open(gi, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+        with os.fdopen(fd, "rb") as f:
+            st2 = os.fstat(f.fileno())
+            if not stat.S_ISREG(st2.st_mode) or (st2.st_dev, st2.st_ino) != (st.st_dev, st.st_ino):
+                raise NotIgnored(f"{gi} changed while c2 read it", None, gi)
+            return f.read(), mode
+    except OSError as e:
+        raise NotIgnored(f"c2 couldn't read {gi} ({e.strerror or e})", None, gi) from None
+
+
+def _replace(gi: str, data: bytes, mode: int) -> None:
+    """Writes ``gi`` atomically with ``mode``. The rename replaces a directory entry and never follows a symlink."""
+    fd, tmp = tempfile.mkstemp(prefix=".gitignore.c2-", dir=os.path.dirname(gi))
+    try:
+        with os.fdopen(fd, "wb") as f:
+            if sys.platform != "win32":
+                os.fchmod(f.fileno(), mode)
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            st = os.lstat(gi)
+        except FileNotFoundError:
+            st = None
+        if st is not None and not stat.S_ISREG(st.st_mode):
+            raise NotIgnored(f"{gi} isn't a regular file", None, gi)
+        os.replace(tmp, gi)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _new_file_mode() -> int:
+    mask = os.umask(0o022)
+    os.umask(mask)
+    return 0o666 & ~mask
+
+
+def add_gitignore_line(gi: str, line: str) -> Tuple[Optional[bytes], Optional[bytes]]:
+    """Appends ``line`` to the .gitignore ``gi`` (creating it), keeping what is there byte for byte and its mode.
+    Returns (the bytes before, None when there was no file; the bytes written, None when the line was there
+    already and nothing was written). Raises NotIgnored when it can't."""
+    before, mode = _read_gitignore(gi)
+    text = before or b""
+    newline = b"\r\n" if b"\r\n" in text else b"\n"
+    encoded = line.encode("utf-8")
+    if encoded in [ln.rstrip(b"\r") for ln in text.split(b"\n")]:
+        return before, None
+    after = text + (newline if text and not text.endswith(b"\n") else b"") + encoded + newline
+    try:
+        _replace(gi, after, mode if mode is not None else _new_file_mode())
+    except OSError as e:
+        raise NotIgnored(f"c2 couldn't write {gi} ({e.strerror or e})", None, gi) from None
+    return before, after
+
+
+def undo_gitignore_line(gi: str, before: Optional[bytes], written: bytes) -> bool:
+    """Takes c2's line out again: puts back the bytes from before (or removes a .gitignore c2 created), but only if
+    the file still holds exactly what c2 wrote. True when it did."""
+    try:
+        now, mode = _read_gitignore(gi)
+        if now != written or mode is None:
+            return False
+        if before is None:
+            os.remove(gi)
+        else:
+            _replace(gi, before, mode)
+        return True
+    except (OSError, NotIgnored):
+        return False
+
+
+def ensure_ignored(path: str, wait_s: float) -> Ignored:
+    """Makes sure git ignores ``path`` before a key goes into it (see above). The caller has refused a tracked file
+    and a git that can't answer already. Raises NotIgnored, with nothing left behind, when the file stays visible
+    to git; raises lock.Busy when another run holds the .gitignore for longer than ``wait_s``."""
+    g = git_state(path)
+    if g.error or g.tracked:
+        raise NotIgnored(g.error or f"git tracks {os.path.basename(path)}", None, None)
+    if not g.repo or g.ignored:
+        return Ignored(g)
+    top, rel = git_root(path)
+    gi = os.path.join(top, ".gitignore")
+    line = gitignore_pattern(rel) if rel is not None else None
+    if line is None:
+        raise NotIgnored("its name holds a character that a .gitignore line can't carry safely", None, gi, bad_name=True)
+    held = lock.held(lock_path(gi), wait_s=wait_s)
+    try:
+        held.__enter__()
+    except OSError as e:
+        raise NotIgnored(f"c2 couldn't lock {gi} ({e.strerror or e})", line, gi) from None
+    try:
+        return _add_and_check(path, gi, line)
+    finally:
+        held.__exit__(None, None, None)
+
+
+def _add_and_check(path: str, gi: str, line: str) -> Ignored:
+    g = git_state(path)  # again, inside the lock: another run may have added a line meanwhile
+    if g.error or g.tracked:
+        raise NotIgnored(g.error or f"git tracks {os.path.basename(path)}", line, gi)
+    if g.ignored:
+        return Ignored(g)
+    try:
+        before, written = add_gitignore_line(gi, line)
+    except NotIgnored as e:
+        raise NotIgnored(e.why, line, gi) from None
+    g = git_state(path)
+    if g.repo and g.ignored and not g.error and not g.tracked:
+        return Ignored(g, added=written is not None, line=line, gitignore=gi)
+    removed = written is not None and undo_gitignore_line(gi, before, written)
+    rule = ""
+    git = shutil.which("git")
+    if git and not g.error:
+        code, out, _ = _git_run(git, os.path.dirname(os.path.abspath(path)), "check-ignore", "-v", "-n", "--", os.path.basename(path))
+        if code in (0, 1):
+            rule = out.decode("utf-8", "replace").split("\t")[0].strip()
+            rule = "" if rule.startswith("::") else rule
+    why = g.error or "git still doesn't ignore it with that line in place (another rule un-ignores it)"
+    raise NotIgnored(why, line, gi, removed=removed, rule=rule, overruled=not g.error)

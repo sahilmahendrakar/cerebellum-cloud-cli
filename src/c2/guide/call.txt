@@ -1,7 +1,9 @@
 c2 {version} guide: call
 
 The endpoint is OpenAI-compatible. `c2 env MODEL --write .env` puts three
-variables in the app's .env, the key included, without showing the key:
+variables in the app's .env, the key included, without showing the key.
+In a git repository it first adds the file to .gitignore (`gitignore:` says
+so); if git still wouldn't ignore it, no key is made (file_not_ignored).
   CEREBELLUM_API_KEY    an inference key (cb_sk_...), can only call models
   CEREBELLUM_BASE_URL   the API base URL, ending in /v1
   CEREBELLUM_MODEL      the model's name

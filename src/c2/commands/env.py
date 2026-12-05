@@ -37,8 +37,9 @@ def _load(path: str) -> dotenv.Dotenv:
         raise fail("file_error", f"Couldn't read {path}: {e.strerror or e}", next=["guide", "call"]) from None
 
 
-def _safe_target(ctx: Ctx, path: str, other: List[Any]) -> tuple[dotenv.Dotenv, dotenv.GitState]:
-    f = _load(path)
+def _safe_target(ctx: Ctx, path: str, other: List[Any]) -> None:
+    """Before the lock: the file is one c2 will edit, and git can answer for it and doesn't track it."""
+    _load(path)
     g = dotenv.git_state(path)
     if g.error:
         raise fail("file_error", f"{g.error}. No key was made.",
@@ -48,7 +49,6 @@ def _safe_target(ctx: Ctx, path: str, other: List[Any]) -> tuple[dotenv.Dotenv, 
         raise fail("file_tracked", f"{path} is tracked by git, so a key written there could be committed.",
                    hint=f"Untrack it (git rm --cached {path}) and add it to .gitignore, or write to another file.",
                    next=other)
-    return f, g
 
 
 def _preflight(ctx: Ctx, path: str) -> None:
@@ -57,6 +57,51 @@ def _preflight(ctx: Ctx, path: str) -> None:
         dotenv.writable(path)
     except dotenv.DotenvError as e:
         raise fail(e.code, f"{e.message} No key was made.", next=list(ctx.self_cmd)) from None
+
+
+def _keep_out_of_git(ctx: Ctx, path: str, other: List[Any]) -> dotenv.Ignored:
+    """Inside the file's lock, before any key is made: git ignores the file, or c2 makes it ignore it, or nothing
+    happens (file_not_ignored). Outside a repository nothing changes."""
+    _safe_target(ctx, path, other)  # again, inside the lock
+    try:
+        return dotenv.ensure_ignored(path, wait_s=max(1.0, min(20.0, ctx.budget.remaining() - 10)))
+    except lock.Busy:
+        raise fail("file_busy", f"Another c2 run is editing .gitignore for {path}. No key was made.",
+                   hint="Wait for it to finish, then run the same command again.", next=list(ctx.self_cmd)) from None
+    except dotenv.NotIgnored as e:
+        gi = _shown(e.gitignore) if e.gitignore else ".gitignore"
+        if e.bad_name:
+            raise fail("file_not_ignored", f"{path} isn't ignored by git, and c2 can't add it to {gi}: {e.why}. No key was made.",
+                       hint="Write to a file with a plain name, such as .env.local.", next=other) from None
+        if e.line is None:
+            raise fail("file_not_ignored", f"{path} isn't ignored by git, and c2 can't add it to .gitignore: {e.why}. "
+                       "No key was made.", hint="Fix git for this folder (git status shows the problem), then run the same "
+                       "command again.", next=list(ctx.self_cmd)) from None
+        undone = " c2 took its line out again." if e.removed else ""
+        rule = f" The rule that wins: {e.rule}." if e.rule else ""
+        raise fail("file_not_ignored", f"{path} isn't ignored by git and c2 couldn't make it so: {e.why}.{undone}{rule} "
+                   "No key was made.",
+                   hint=f"Add the line {e.line} to {gi} and remove the rule that un-ignores the file (git check-ignore -v -n "
+                   f"{path} names it), then run the same command again." if e.overruled else
+                   f"Add the line {e.line} to {gi} by hand, then run the same command again.",
+                   next=list(ctx.self_cmd), gitignore_line=e.line) from None
+
+
+def _shown(path: str) -> str:
+    try:
+        return os.path.relpath(path)
+    except ValueError:  # another drive on Windows
+        return path
+
+
+def _gitignore(path: str, ig: dotenv.Ignored) -> str:
+    if ig.added and ig.gitignore:
+        return f"added {ig.line} to {_shown(ig.gitignore)}"
+    return dotenv.gitignore_line(path, ig.state)
+
+
+def _gitignore_data(ig: dotenv.Ignored) -> Dict[str, Any]:
+    return {"repo": ig.state.repo, "ignored": ig.state.ignored, "added": ig.added}
 
 
 @contextmanager
@@ -133,7 +178,8 @@ def env(ctx: Ctx, name: str, path: Optional[str], new_key: bool) -> Result:
         r.next = ["env", name, "--write", ".env"]
         return r
 
-    f, g = _safe_target(ctx, path, ["env", name, "--write", ".env.local"])
+    other = ["env", name, "--write", ".env.local"]
+    _safe_target(ctx, path, other)
     values = {URL_VAR: base_url, MODEL_VAR: model}
     for k, v in values.items():
         if not dotenv.VALUE_RE.match(v) or (k == URL_VAR and not _safe_url(v)):
@@ -142,6 +188,7 @@ def env(ctx: Ctx, name: str, path: Optional[str], new_key: bool) -> Result:
     made = None
     with _locked(ctx, path):
         f = _load(path)  # again, inside the lock: a run that held it before may have written a key meanwhile
+        ig = _keep_out_of_git(ctx, path, other)
         existing = f.get(KEY_VAR)
         if not (existing and not new_key):
             _preflight(ctx, path)
@@ -161,13 +208,13 @@ def env(ctx: Ctx, name: str, path: Optional[str], new_key: bool) -> Result:
     r.add("key", key_line)
     if tightened:
         r.add("mode", f"{path} was readable by others; it is now 0600")
-    r.add("gitignore", dotenv.gitignore_line(path, g))
+    r.add("gitignore", _gitignore(path, ig))
     if status != "ready":
         r.add("status", f"{model} is {status}")
         r.next = ["status", name, "--wait"]
     r.data = {"file": os.path.abspath(path), "variables": names, "changed": changed,
               "key": {"created": made is not None, "id": s(made, "id") if made else None, "name": s(made, "name") if made else None},
-              "gitignore": {"repo": g.repo, "ignored": g.ignored}, "model_status": status}
+              "gitignore": _gitignore_data(ig), "model_status": status}
     return r
 
 
@@ -195,14 +242,16 @@ def keys_list(ctx: Ctx) -> Result:
 
 
 def keys_create(ctx: Ctx, name: str, path: str) -> Result:
-    f, g = _safe_target(ctx, path, ["keys", "create", name, "--write", ".env.local"])
+    other = ["keys", "create", name, "--write", ".env.local"]
+    _safe_target(ctx, path, other)
     with _locked(ctx, path):
         f = _load(path)
+        ig = _keep_out_of_git(ctx, path, other)
         if f.get(KEY_VAR):
             r = Result(status="kept", next=["keys", "list"])
             r.add("key", f"kept: {path} already has {KEY_VAR}, so no key was made")
-            r.add("gitignore", dotenv.gitignore_line(path, g))
-            r.data = {"file": os.path.abspath(path), "key": {"created": False}}
+            r.add("gitignore", _gitignore(path, ig))
+            r.data = {"file": os.path.abspath(path), "key": {"created": False}, "gitignore": _gitignore_data(ig)}
             return r
         _preflight(ctx, path)
         made = _new_key(ctx, name)
@@ -212,9 +261,9 @@ def keys_create(ctx: Ctx, name: str, path: str) -> Result:
     r.add("key", f'created "{s(made, "name") or name}", inference only, not shown')
     if tightened:
         r.add("mode", f"{path} was readable by others; it is now 0600")
-    r.add("gitignore", dotenv.gitignore_line(path, g))
+    r.add("gitignore", _gitignore(path, ig))
     r.data = {"file": os.path.abspath(path), "key": {"created": True, "id": s(made, "id"), "name": s(made, "name")},
-              "gitignore": {"repo": g.repo, "ignored": g.ignored}}
+              "gitignore": _gitignore_data(ig)}
     return r
 
 

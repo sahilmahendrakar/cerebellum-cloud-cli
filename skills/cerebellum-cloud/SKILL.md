@@ -79,6 +79,8 @@ they agree. `c2 delete receipts-9b --yes` deletes it.
 - `CEREBELLUM_MODEL`: the model's name
 
 Any OpenAI SDK works with them: the key as the API key, the base URL as the base URL, the model name as `model`.
+Inside a git repository, c2 adds the file to `.gitignore` before it writes a key (`gitignore:` says so), and
+makes no key if git would still commit the file. Never commit that file or force it in with `git add -f`.
 Read them from the environment in code; never copy the key into source files. `c2 guide call` has Python,
 JavaScript and curl examples, and what a sleeping model means for client timeouts.
 

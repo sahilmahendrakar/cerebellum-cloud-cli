@@ -17,7 +17,8 @@ Please don't open a public issue for a security problem.
 - A saved key is tied to the exact API URL it came from and is only sent to that origin. `C2_API_URL` must be https
   (plain http only for localhost), and c2 never follows redirects, so a key is never sent to another host.
 - Inference keys for apps are written into a dotenv file and never shown. c2 refuses to write a key into a file
-  that git tracks or into a symlink, and says whether the file is ignored by git.
+  that git tracks or into a symlink. Inside a git repository, the file is added to the root `.gitignore` before
+  any key is made, and if git still wouldn't ignore it, no key is made (`file_not_ignored`).
 - Text from outside (model answers, repo notes, engine errors) has terminal escapes and control characters removed
   before it is printed, so it can't forge a line c2 writes.
 

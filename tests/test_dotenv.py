@@ -123,11 +123,6 @@ class EnvWithGit(CliTest):
         self.assertEqual(r.code, 0, r.out)
         self.assertEqual(r.field("gitignore"), ".env is ignored")
 
-    def test_not_ignored_file_is_written_with_a_warning(self) -> None:
-        self.git("init", "-q")
-        r = self.c2("env", "receipts-9b", "--write", ".env")
-        self.assertEqual(r.code, 0, r.out)
-        self.assertEqual(r.field("gitignore"), ".env is NOT ignored by git; add it to .gitignore before committing")
 
     def test_tracked_file_is_refused_and_nothing_is_made(self) -> None:
         self.git("init", "-q")
@@ -214,7 +209,7 @@ class EnvWithGit(CliTest):
         os.makedirs(decoy)
         r = self.c2("env", "receipts-9b", "--write", ".env", env=self.env(C2_API_KEY=self.key, GIT_DIR=decoy, GIT_PAGER=hook))
         self.assertEqual(r.code, 0, r.out + r.err)
-        self.assertEqual(r.field("gitignore"), ".env is NOT ignored by git; add it to .gitignore before committing")
+        self.assertEqual(r.field("gitignore"), "added /.env to .gitignore")
         self.assertFalse(os.path.exists(marker), "git ran a command from the repository's config")
 
     def test_a_missing_folder_is_found_before_a_key_is_made(self) -> None:
