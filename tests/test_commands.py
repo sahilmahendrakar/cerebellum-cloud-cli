@@ -1,0 +1,463 @@
+"""Every command, every exit code, and every documented error code, in text and JSON."""
+
+from __future__ import annotations
+
+import os
+
+from tests.base import CliTest
+
+SITE = "https://www.cerebellumlabs.ai"
+
+
+class Signed(CliTest):
+    def setUp(self) -> None:
+        super().setUp()
+        self.key = self.stub.add_key("management", name="ci")
+
+    def run_c2(self, *args: str, **extra: str):
+        return self.c2(*args, C2_API_KEY=self.key, **extra)
+
+
+class Deploy(Signed):
+    def test_needs_review_stops_and_names_the_review_command(self) -> None:
+        r = self.run_c2("deploy", "acme/mistral-review")
+        self.assertEqual(r.code, 1, r.out)
+        self.assertContract(r)
+        self.assertEqual(r.field("status"), "needs_review")
+        self.assertEqual(r.field("error"), "needs_review")
+        self.assertIn("Ask the person before you submit it", r.field("note") or "")
+        self.assertEqual(r.next, "c2 deploy acme/mistral-review --request-review")
+        r = self.run_c2("deploy", "acme/mistral-review", "--request-review")
+        self.assertEqual(r.code, 0, r.out)
+        self.assertContract(r)
+        self.assertEqual(r.field("status"), "requested")
+        self.assertEqual(r.next, "c2 status mistral-review")
+        self.assertEqual(self.stub.seen("POST", "/v1/models")[-1]["body"]["request_review"], True)
+
+    def test_needs_review_json(self) -> None:
+        r = self.run_c2("deploy", "acme/mistral-review", "--json")
+        self.assertEqual(r.code, 1)
+        self.assertContract(r, json_mode=True)
+        self.assertEqual(r.json["error"]["code"], "needs_review")
+
+    def test_blocked_repo_lists_each_blocker(self) -> None:
+        r = self.run_c2("deploy", "acme/blocked-9b")
+        self.assertEqual(r.code, 1)
+        self.assertContract(r)
+        self.assertEqual(r.field("status"), "failed")
+        self.assertEqual(r.field("error"), "not_deployable")
+        self.assertEqual(r.field("blocker"), "remote_code: The model needs trust_remote_code, which we don't run.")
+        self.assertEqual(r.next, "c2 deploy acme/blocked-9b")
+
+    def test_private_repo_needs_hugging_face(self) -> None:
+        self.stub.hf_linked = False
+        r = self.run_c2("deploy", "acme/private-9b")
+        self.assertEqual(r.code, 3, r.out)
+        self.assertContract(r)
+        self.assertEqual(r.field("error"), "repo_not_found")
+        self.assertEqual(r.field("link"), f"{SITE}/cloud/auth/hf/link/?next=%2Fcloud%2Fdeploy%2F")
+        self.assertEqual(r.next, "c2 deploy acme/private-9b")
+
+    def test_failed_deploy_retries_with_the_same_command(self) -> None:
+        r = self.run_c2("deploy", "acme/flaky-9b", "--wait")
+        self.assertEqual(r.code, 1, r.out)
+        self.assertContract(r)
+        self.assertEqual(r.field("status"), "failed (step 4 of 5: starting the engine)")
+        self.assertEqual(r.field("error"), "deploy_failed")
+        self.assertEqual(r.next, "c2 deploy acme/flaky-9b")
+        r = self.run_c2("deploy", "acme/flaky-9b", "--wait")
+        self.assertEqual(r.code, 0, r.out)
+        self.assertTrue((r.field("status") or "").startswith("ready"))
+
+    def test_name_taken(self) -> None:
+        self.stub.add_model("receipts-9b", "acme/receipts-9b")
+        r = self.run_c2("deploy", "other/receipts-9b")
+        self.assertEqual(r.code, 1)
+        self.assertContract(r)
+        self.assertEqual(r.field("error"), "name_taken")
+        self.assertEqual(r.next, "c2 deploy other/receipts-9b --name <other-name>")
+
+    def test_insufficient_credits_is_a_person_step(self) -> None:
+        self.stub.credits = 0
+        r = self.run_c2("deploy", "acme/receipts-9b")
+        self.assertEqual(r.code, 3)
+        self.assertContract(r)
+        self.assertEqual(r.field("error"), "insufficient_credits")
+        self.assertEqual(r.field("link"), f"{SITE}/cloud/billing/")
+        self.assertEqual(r.field("ask"), "Add credits to your Cerebellum Cloud account.")
+        self.assertRegex(r.field("request_id") or "", r"^req_")
+        self.assertEqual(r.next, "c2 deploy acme/receipts-9b")
+
+    def test_waitlisted(self) -> None:
+        r = self.run_c2("deploy", "acme/waitlist-9b", "--wait")
+        self.assertEqual(r.code, 0)
+        self.assertContract(r)
+        self.assertEqual(r.field("status"), "waitlisted")
+        self.assertIn("waitlist", r.field("hint") or "")
+        self.assertEqual(r.next, "c2 status waitlist-9b")
+
+    def test_paused_needs_a_person(self) -> None:
+        m = self.stub.add_model("receipts-9b", "acme/receipts-9b")
+        m.status = "paused"
+        r = self.run_c2("status", "receipts-9b")
+        self.assertEqual(r.code, 3)
+        self.assertContract(r)
+        self.assertEqual(r.field("link"), f"{SITE}/cloud/billing/")
+        self.assertEqual(r.next, "c2 status receipts-9b")
+
+    def test_download_links_need_a_name_and_are_never_printed(self) -> None:
+        link = "https://bucket.example.com/m.safetensors?X-Amz-Signature=deadbeefdeadbeef"
+        r = self.run_c2("deploy", link)
+        self.assertEqual(r.code, 2)
+        self.assertNotIn("deadbeef", r.out + r.err)
+        r = self.run_c2("deploy", link, "--name", "receipts")
+        self.assertEqual(r.code, 0, r.out)
+        self.assertContract(r)
+        self.assertNotIn("deadbeef", r.out + r.err)
+        self.assertEqual(self.stub.seen("POST", "/v1/models")[0]["body"]["source"], [link])
+        self.stub.credits = 0
+        r = self.run_c2("deploy", link, "--name", "other")
+        self.assertEqual(r.code, 3)
+        self.assertEqual(r.next, "c2 deploy <the same download links> --name other")
+        self.assertNotIn("deadbeef", r.out + r.err)
+
+    def test_local_folder_is_a_usage_error(self) -> None:
+        os.makedirs(os.path.join(self.work, "out", "checkpoint-500"))
+        with open(os.path.join(self.work, "out", "checkpoint-500", "config.json"), "w") as f:
+            f.write("{}")
+        for src in ("./out/checkpoint-500", "out/checkpoint-500", "/tmp/model"):
+            r = self.run_c2("deploy", src)
+            self.assertEqual(r.code, 2, src)
+            self.assertContract(r)
+            self.assertIn("push it to a Hugging Face repo or give download links", r.field("message") or "")
+        self.assertEqual(self.stub.seen("POST", "/v1/models"), [])
+
+    def test_name_and_revision_go_to_the_api(self) -> None:
+        r = self.run_c2("deploy", "acme/receipts-9b@v2", "--name", "receipts-v2")
+        self.assertEqual(r.code, 0, r.out)
+        body = self.stub.seen("POST", "/v1/models")[0]["body"]
+        self.assertEqual(body, {"source": "acme/receipts-9b@v2", "name": "receipts-v2", "wait": 20})
+
+
+class Inspect(Signed):
+    def test_gguf(self) -> None:
+        r = self.run_c2("inspect", "acme/receipts-9b-GGUF")
+        self.assertEqual(r.code, 0, r.out)
+        self.assertContract(r)
+        self.assertEqual(r.lines[:6], [
+            "detected: full fine-tune of Qwen3.5 9B (9B parameters)",
+            "weights: GGUF, Q4_K_M, 5.6 GB",
+            "engine: llama.cpp",
+            "size: Small",
+            "price: $0.75 in, $2.25 out per 1M tokens",
+            "cold_start: about 10-20 s, longer when GPUs are scarce",
+        ])
+        self.assertEqual(r.field("deploys"), "yes, at once")
+        self.assertEqual(r.next, "c2 deploy acme/receipts-9b-GGUF")
+        self.assertEqual(self.stub.seen("POST", "/v1/models"), [])
+
+    def test_blocked(self) -> None:
+        r = self.run_c2("inspect", "acme/blocked-9b")
+        self.assertEqual(r.code, 1)
+        self.assertContract(r)
+        self.assertEqual(r.field("deploys"), "no")
+        self.assertEqual(r.field("error"), "not_deployable")
+        self.assertTrue((r.field("blocker") or "").startswith("no_chat_template: "))
+
+    def test_needs_review(self) -> None:
+        r = self.run_c2("inspect", "acme/mistral-review")
+        self.assertEqual(r.code, 0)
+        self.assertContract(r)
+        self.assertEqual(r.next, "c2 deploy acme/mistral-review --request-review")
+
+    def test_still_inspecting_exits_4(self) -> None:
+        r = self.run_c2("inspect", "acme/slow-9b")
+        self.assertEqual(r.code, 4)
+        self.assertContract(r)
+        self.assertEqual(r.next, "c2 inspect acme/slow-9b")
+
+
+class Status(Signed):
+    def test_list(self) -> None:
+        self.stub.add_model("receipts-9b", "acme/receipts-9b")
+        r = self.run_c2("status")
+        self.assertEqual(r.code, 0)
+        self.assertContract(r)
+        self.assertEqual(r.lines[:3], ["models:", "  NAME         STATUS  SIZE   PRICE IN/OUT PER 1M", "  receipts-9b  ready   Small  $0.75 / $2.25"])
+        self.assertEqual(r.field("balance"), "$4.98")
+        r = self.run_c2("status", "--json")
+        self.assertContract(r, json_mode=True)
+        self.assertEqual(r.json["models"][0]["name"], "receipts-9b")
+
+    def test_empty_list(self) -> None:
+        r = self.run_c2("status")
+        self.assertEqual((r.code, r.field("models"), r.next), (0, "none yet", "c2 guide deploy"))
+
+    def test_unknown_model(self) -> None:
+        r = self.run_c2("status", "nope")
+        self.assertEqual(r.code, 1)
+        self.assertContract(r)
+        self.assertEqual(r.field("error"), "model_not_found")
+        self.assertEqual(r.next, "c2 status")
+
+
+class Invoke(Signed):
+    def setUp(self) -> None:
+        super().setUp()
+        self.stub.add_model("receipts-9b", "acme/receipts-9b")
+
+    def test_multi_line_answer_is_indented(self) -> None:
+        self.stub.answer = "Line one\nLine two\n\nLine four"
+        r = self.run_c2("invoke", "receipts-9b", "hi")
+        self.assertEqual(r.code, 0)
+        self.assertContract(r)
+        self.assertEqual(r.lines[:4], ["answer: Line one", "  Line two", "", "  Line four"])
+
+    def test_long_answer_is_cut(self) -> None:
+        self.stub.answer = "\n".join(f"line {i}" for i in range(100))
+        r = self.run_c2("invoke", "receipts-9b", "hi")
+        self.assertContract(r)
+        self.assertRegex(r.field("cut") or "", r"^\d+ more characters not shown$")
+        self.assertLessEqual(len(r.lines), 30)
+
+    def test_prompt_from_stdin_and_options(self) -> None:
+        r = self.run_c2("invoke", "receipts-9b", "-", "--system", "Be brief.", "--max-tokens", "16", stdin="What is 2+2?")
+        self.assertEqual(r.code, 0)
+        body = self.stub.seen("POST", "/v1/chat/completions")[0]["body"]
+        self.assertEqual(body["messages"], [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "What is 2+2?"}])
+        self.assertEqual(body["max_tokens"], 16)
+
+    def test_model_not_ready(self) -> None:
+        self.stub.add_model("moving", "acme/moving", plan="ready").status = "importing"
+        r = self.run_c2("invoke", "moving", "hi")
+        self.assertEqual(r.code, 1)
+        self.assertContract(r)
+        self.assertEqual(r.field("error"), "model_not_ready")
+        self.assertEqual(r.next, "c2 status moving --wait")
+
+    def test_sleeping_model_out_of_time_exits_4(self) -> None:
+        self.stub.first_token_delay = 4
+        r = self.run_c2("invoke", "receipts-9b", "hi", _C2_BUDGET_S="2")
+        self.assertEqual(r.code, 4, r.out + r.err)
+        self.assertContract(r)
+        self.assertEqual(r.field("error"), "timeout")
+        self.assertEqual(r.next, "c2 invoke receipts-9b hi")
+
+    def test_stream_error(self) -> None:
+        self.stub.answer = "one two three four five six"
+        self.stub.stream_error = {"message": "The model stopped answering.", "type": "api_error", "code": "stream_interrupted"}
+        r = self.run_c2("invoke", "receipts-9b", "hi")
+        self.assertEqual(r.code, 1)
+        self.assertContract(r)
+        self.assertEqual(r.field("error"), "stream_interrupted")
+        self.assertEqual(r.field("answer"), "one two three")
+
+
+class Env(Signed):
+    def setUp(self) -> None:
+        super().setUp()
+        self.stub.add_model("receipts-9b", "acme/receipts-9b")
+
+    def test_without_write(self) -> None:
+        r = self.run_c2("env", "receipts-9b")
+        self.assertEqual(r.lines, ["base_url: https://api.cerebellumlabs.ai/v1", "model: receipts-9b", "next: c2 env receipts-9b --write .env"])
+        self.assertEqual(self.stub.seen("POST", "/v1/keys"), [])
+
+
+class Account(Signed):
+    def test_whoami(self) -> None:
+        r = self.run_c2("whoami")
+        self.assertEqual(r.code, 0)
+        self.assertContract(r)
+        self.assertEqual(r.field("balance"), "$4.98 (free $4.98, paid $0.00)")
+        self.assertEqual(r.field("hugging_face"), "linked as ada-hf")
+        self.assertEqual(r.field("key"), 'management key "ci", no expiry')
+
+    def test_usage(self) -> None:
+        r = self.run_c2("usage", "--days", "2")
+        self.assertEqual(r.code, 0)
+        self.assertContract(r)
+        self.assertEqual(r.field("total"), "3 requests, 41 in, 15 out, $0.000064")
+        self.assertEqual(self.stub.seen("GET", "/v1/usage")[0]["query"], {"days": "2"})
+        self.assertEqual(r.next, "c2 logs receipts-9b")
+
+    def test_logs(self) -> None:
+        self.stub.add_model("receipts-9b", "acme/receipts-9b")
+        r = self.run_c2("logs", "receipts-9b", "--errors", "--limit", "5")
+        self.assertEqual(r.code, 0)
+        self.assertContract(r)
+        self.assertIn("context_length_exceeded", r.out)
+        self.assertEqual(self.stub.seen("GET", "/v1/requests")[0]["query"], {"model": "receipts-9b", "limit": "5", "errors": "true"})
+        self.assertEqual(r.next, "c2 guide errors")
+
+    def test_billing(self) -> None:
+        r = self.run_c2("billing")
+        self.assertEqual((r.code, r.field("balance")), (0, "$4.98 (free $4.98, paid $0.00)"))
+        r = self.run_c2("billing", "add", "25")
+        self.assertEqual(r.code, 3)
+        self.assertContract(r)
+        self.assertEqual(r.field("link"), "https://checkout.stripe.com/c/pay/cs_test_a1b2c3")
+        self.assertEqual(r.next, "c2 billing")
+        r = self.run_c2("billing", "add", "2")
+        self.assertEqual((r.code, r.field("error")), (1, "invalid_request"))
+
+    def test_link_huggingface(self) -> None:
+        r = self.run_c2("link", "hf")
+        self.assertEqual((r.code, r.field("hugging_face")), (0, "linked as ada-hf"))
+        self.stub.hf_linked = False
+        r = self.run_c2("link", "huggingface")
+        self.assertEqual(r.code, 3)
+        self.assertContract(r)
+        self.assertEqual(r.next, "c2 link huggingface")
+
+    def test_keys(self) -> None:
+        r = self.run_c2("keys", "list")
+        self.assertEqual(r.code, 0)
+        self.assertContract(r)
+        self.assertIn("ci", r.out)
+        inference = self.stub.add_key("inference", name="old")
+        kid = self.stub.keys[inference]["id"]
+        r = self.run_c2("keys", "revoke", kid)
+        self.assertEqual((r.code, r.field("revoked")), (0, kid))
+        self.assertTrue(self.stub.keys[inference]["revoked"])
+        r = self.run_c2("keys", "revoke", self.stub.keys[self.key]["id"])
+        self.assertEqual((r.code, r.field("error")), (3, "key_scope"))
+        r = self.run_c2("keys", "revoke", "00000000-0000-0000-0000-000000000000")
+        self.assertEqual((r.code, r.field("error"), r.next), (1, "key_not_found", "c2 keys list"))
+
+    def test_delete_without_yes_deletes_nothing(self) -> None:
+        self.stub.add_model("receipts-9b", "acme/receipts-9b")
+        r = self.run_c2("delete", "receipts-9b")
+        self.assertEqual(r.code, 2)
+        self.assertContract(r)
+        self.assertEqual(r.next, "c2 delete receipts-9b --yes")
+        self.assertIn("receipts-9b", self.stub.models)
+        self.assertEqual(self.stub.seen("DELETE", "/v1/models"), [])
+
+
+class Errors(Signed):
+    """Each documented management error code reaches the output with its code, message and one next: line."""
+
+    CASES = [
+        ("/v1/account", 401, "not_signed_in", 3),
+        ("/v1/account", 401, "invalid_api_key", 3),
+        ("/v1/account", 403, "key_scope", 3),
+        ("/v1/account", 400, "invalid_request", 1),
+        ("/v1/account", 403, "model_limit", 3),
+        ("/v1/account", 404, "not_found", 1),
+        ("/v1/account", 422, "idempotency_key_reused", 1),
+        ("/v1/account", 403, "key_limit", 1),
+        ("/v1/account", 503, "management_api_off", 3),
+        ("/v1/account", 500, "server_error", 1),
+        ("/v1/account", 503, "busy", 1),
+        ("/v1/account", 429, "rate_limit_exceeded", 1),
+    ]
+
+    def test_each_code(self) -> None:
+        nexts = {
+            "model_limit": {"person": {"link": f"{SITE}/cloud/billing/", "ask": "Add at least $5 of credits to run more than one model at a time."},
+                            "call": {"method": "GET", "path": "/v1/models?status=all"}},
+            "management_api_off": {"person": {"link": f"{SITE}/cloud/", "ask": "Use the Cerebellum Cloud console while the API is off."}},
+            "not_signed_in": {"person": {"link": f"{SITE}/cloud/keys/", "ask": "Create a management key."}},
+            "invalid_api_key": {"person": {"link": f"{SITE}/cloud/keys/", "ask": "Create a management key."}},
+            "key_scope": {"person": {"link": f"{SITE}/cloud/keys/", "ask": "Create a management key."}},
+            "key_limit": {"call": {"method": "GET", "path": "/v1/keys"}, "hint": "Revoke a key you no longer use."},
+        }
+        for path, status, code, exit_code in self.CASES:
+            with self.subTest(code=code):
+                self.stub.fault(path, status=status, code=code, message=f"Message for {code}.", next=nexts.get(code),
+                                retry_after_s=120 if status in (429, 503) else None, times=3)
+                r = self.run_c2("whoami")
+                self.stub.faults.clear()
+                self.assertEqual(r.code, exit_code, r.out)
+                self.assertContract(r)
+                self.assertEqual(r.field("error"), code)
+                self.assertEqual(r.field("message"), f"Message for {code}.")
+
+    def test_each_code_json(self) -> None:
+        self.stub.fault("/v1/account", status=500, code="server_error", message="Broken.", times=3)
+        r = self.run_c2("whoami", "--json")
+        self.assertEqual(r.code, 1)
+        self.assertContract(r, json_mode=True)
+        self.assertEqual(r.json["error"]["code"], "server_error")
+        self.assertEqual(r.json["error"]["http_status"], 500)
+
+    def test_unknown_code_and_fields_never_crash(self) -> None:
+        self.stub.fault("/v1/account", status=418, code="brand_new_code", message="Something new.",
+                        next={"call": {"method": "PATCH", "path": "/v2/whatever"}, "zzz": 1}, more={"extra": {"a": [1]}})
+        r = self.run_c2("whoami")
+        self.assertEqual(r.code, 1)
+        self.assertContract(r)
+        self.assertEqual(r.field("error"), "brand_new_code")
+        self.assertEqual(r.next, "c2 guide errors")
+
+    def test_html_answer(self) -> None:
+        self.stub.fault("/v1/account", html=True, status=200, times=3)
+        r = self.run_c2("whoami")
+        self.assertEqual(r.code, 1)
+        self.assertContract(r)
+        self.assertEqual(r.field("error"), "bad_response")
+        self.assertEqual(r.next, "c2 whoami")
+
+    def test_network_down(self) -> None:
+        r = self.run_c2("whoami", C2_API_URL="http://127.0.0.1:9/v1")
+        self.assertEqual(r.code, 1)
+        self.assertContract(r)
+        self.assertEqual(r.field("error"), "network_error")
+        self.assertEqual(r.next, "c2 whoami")
+
+    def test_timeout(self) -> None:
+        self.stub.fault("/v1/account", sleep=5, times=3)
+        r = self.run_c2("whoami", _C2_BUDGET_S="2")
+        self.assertEqual(r.code, 1)
+        self.assertContract(r)
+        self.assertEqual(r.field("error"), "timeout")
+
+
+class Usage(CliTest):
+    """Wrong usage prints the right usage and exits 2, without calling the API."""
+
+    def test_wrong_usage(self) -> None:
+        cases = [
+            (["deploy"], "c2 deploy --help"),
+            (["deploy", "acme/x", "--name", "Bad Name"], "c2 deploy --help"),
+            (["deploy", "acme/x", "--timeout", "5"], "c2 deploy --help"),
+            (["status", "--wait"], "c2 status --help"),
+            (["invoke", "receipts-9b"], "c2 invoke --help"),
+            (["invoke", "receipts-9b", "hi", "--max-tokens", "0"], "c2 invoke --help"),
+            (["env"], "c2 env --help"),
+            (["logs", "m", "--limit", "500"], "c2 logs --help"),
+            (["usage", "--days", "abc"], "c2 usage --help"),
+            (["delete"], "c2 delete --help"),
+            (["link", "github"], "c2 link --help"),
+            (["keys", "create", "prod"], "c2 keys --help"),
+            (["keys"], "c2 keys --help"),
+            (["billing", "add", "ten"], "c2 billing --help"),
+            (["guide", "nope"], "c2 guide --help"),
+            (["frobnicate"], "c2 --help"),
+            (["deploy", "acme/x", "--api-key", "cb_mk_x"], "c2 deploy --help"),
+            (["status", "--wai"], "c2 status --help"),
+        ]
+        for args, nxt in cases:
+            with self.subTest(args=args):
+                r = self.c2(*args)
+                self.assertEqual(r.code, 2, r.out)
+                self.assertContract(r)
+                self.assertEqual(r.field("error"), "usage")
+                self.assertTrue(r.field("usage"), r.out)
+                self.assertEqual(r.next, nxt)
+        self.assertEqual(self.stub.requests, [])
+
+    def test_wrong_usage_json(self) -> None:
+        r = self.c2("deploy", "--json")
+        self.assertEqual(r.code, 2)
+        self.assertContract(r, json_mode=True)
+        self.assertEqual(r.json["error"]["code"], "usage")
+
+    def test_bad_api_url(self) -> None:
+        for url in ("http://api.example.com/v1", "ftp://x/v1", "https://user:pw@api.example.com/v1", "https://api.example.com/v1?x=1"):
+            with self.subTest(url=url):
+                r = self.c2("status", C2_API_URL=url)
+                self.assertEqual(r.code, 2)
+                self.assertContract(r)
+                self.assertEqual(r.field("error"), "invalid_config")

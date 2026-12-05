@@ -1,0 +1,243 @@
+"""Link sign-in (device flow) in every state, saved-key refusal, C2_API_KEY, and the terminal path on a pty."""
+
+from __future__ import annotations
+
+import json
+import os
+import select
+import subprocess
+import sys
+import time
+import unittest
+
+from tests.base import CliTest
+
+
+class DeviceFlow(CliTest):
+    def test_pending_then_approved_carries_on_in_the_same_run(self) -> None:
+        r = self.c2("whoami")
+        self.assertEqual(r.code, 3)
+        r = self.c2("whoami")  # not approved yet: the same link again
+        self.assertEqual(r.code, 3)
+        self.assertContract(r)
+        self.stub.approve()
+        r = self.c2("whoami")
+        self.assertEqual(r.code, 0, r.out + r.err)
+        self.assertEqual(r.field("account"), "ada@example.com")
+        self.assertFalse(os.path.exists(os.path.join(self.cfg, "pending.json")))
+
+    def test_slow_down_shows_the_same_link(self) -> None:
+        first = self.c2("whoami")
+        self.stub.fault("/v1/auth/token", status=400, code="slow_down", message="Polling too fast.", retry_after_s=5)
+        r = self.c2("whoami")
+        self.assertEqual(r.code, 3, r.out)
+        self.assertEqual(r.field("link"), first.field("link"))
+
+    def test_denied_starts_a_new_link(self) -> None:
+        first = self.c2("whoami")
+        self.stub.deny()
+        r = self.c2("whoami")
+        self.assertEqual(r.code, 3)
+        self.assertContract(r)
+        self.assertEqual(r.field("note"), "The last link was denied. This is a new one.")
+        self.assertNotEqual(r.field("link"), first.field("link"))
+        self.assertEqual(len(self.stub.seen("POST", "/v1/auth/device")), 2)
+
+    def test_expired_starts_a_new_link(self) -> None:
+        first = self.c2("whoami")
+        self.stub.expire_devices()
+        r = self.c2("whoami")
+        self.assertEqual(r.code, 3)
+        self.assertEqual(r.field("note"), "The last link expired. This is a new one.")
+        self.assertNotEqual(r.field("link"), first.field("link"))
+
+    def test_locally_expired_code_is_not_polled(self) -> None:
+        self.c2("whoami")
+        path = os.path.join(self.cfg, "pending.json")
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        for v in data["entries"].values():
+            v["expires_at"] = time.time() - 10
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        r = self.c2("whoami")
+        self.assertEqual(r.code, 3)
+        self.assertEqual(len(self.stub.seen("POST", "/v1/auth/token")), 0)
+        self.assertEqual(len(self.stub.seen("POST", "/v1/auth/device")), 2)
+
+    def test_key_limit_keeps_the_code(self) -> None:
+        self.c2("whoami")
+        self.stub.approve()
+        self.stub.fault("/v1/auth/token", status=409, code="key_limit", message="You have 25 active management keys.",
+                        next={"person": {"link": "https://www.cerebellumlabs.ai/cloud/keys/", "ask": "Revoke a management key on the Keys page."}})
+        r = self.c2("whoami")
+        self.assertEqual(r.code, 3, r.out)
+        self.assertContract(r)
+        self.assertEqual(r.field("error"), "key_limit")
+        self.assertEqual(r.field("link"), "https://www.cerebellumlabs.ai/cloud/keys/")
+        self.assertEqual(r.next, "c2 whoami")
+        r = self.c2("whoami")
+        self.assertEqual(r.code, 0, r.out)
+
+    def test_device_request_carries_a_clean_device_name(self) -> None:
+        self.c2("login")
+        body = self.stub.seen("POST", "/v1/auth/device")[0]["body"]
+        self.assertRegex(body.get("device_name", ""), r"^[A-Za-z0-9._ -]{1,64}$")
+        self.assertNotIn("device_code", json.dumps(body))
+
+    def test_login_in_json(self) -> None:
+        r = self.c2("login", "--json")
+        self.assertEqual(r.code, 3)
+        self.assertContract(r, json_mode=True)
+        self.assertEqual(r.json["next"]["run"], "c2 login")
+        self.assertGreater(r.json["expires_in"], 500)
+        self.stub.approve()
+        r = self.c2("login", "--json")
+        self.assertEqual(r.code, 0)
+        self.assertEqual(r.json["status"], "signed_in")
+
+    def test_parallel_collector_reuses_the_saved_key(self) -> None:
+        self.c2("whoami")
+        self.stub.approve()
+        pending = os.path.join(self.cfg, "pending.json")
+        with open(pending, encoding="utf-8") as f:
+            saved_pending = f.read()
+        self.assertEqual(self.c2("whoami").code, 0)  # this run collects the key
+        with open(pending, "w", encoding="utf-8") as f:  # a second run still holding the same (now used) code
+            f.write(saved_pending)
+        r = self.c2("whoami")
+        self.assertEqual(r.code, 0, r.out)
+        self.assertEqual(len(self.stub.seen("POST", "/v1/auth/device")), 1)
+
+
+class SavedKeys(CliTest):
+    def test_revoked_saved_key_is_dropped_and_sign_in_starts_again(self) -> None:
+        self.signed_in()
+        self.stub.revoke_all()
+        r = self.c2("status")
+        self.assertEqual(r.code, 3, r.out)
+        self.assertContract(r)
+        self.assertIn("The saved key was refused", r.err)
+        self.assertEqual(r.next, "c2 status")
+        self.stub.approve()
+        r = self.c2("status")
+        self.assertEqual(r.code, 0, r.out)
+
+    def test_expired_saved_key_is_never_sent(self) -> None:
+        self.signed_in()
+        path = os.path.join(self.cfg, "credentials.json")
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        data["entries"][self.stub.url]["expires_at"] = "2020-01-01T00:00:00Z"
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        n = len(self.stub.requests)
+        r = self.c2("status")
+        self.assertEqual(r.code, 3)
+        self.assertIn("expired", r.err)
+        self.assertTrue(all("authorization" not in x["headers"] for x in self.stub.requests[n:]))
+
+    def test_logout_revokes_and_removes(self) -> None:
+        key = self.signed_in()
+        r = self.c2("logout")
+        self.assertEqual(r.code, 0)
+        self.assertContract(r)
+        self.assertEqual(r.field("revoked"), "yes")
+        self.assertTrue(self.stub.keys[key]["revoked"])
+        self.assertFalse(os.path.exists(os.path.join(self.cfg, "credentials.json")))
+        r = self.c2("logout")
+        self.assertEqual(r.code, 0)
+        self.assertTrue((r.field("signed_out") or "").startswith("already"))
+
+    def test_logout_removes_the_key_even_when_the_api_fails(self) -> None:
+        self.signed_in()
+        self.stub.fault("/v1/keys/current", status=500, times=5, message="Down.")
+        r = self.c2("logout")
+        self.assertEqual(r.code, 0)
+        self.assertTrue((r.field("revoked") or "").startswith("no (server_error)"))
+        self.assertFalse(os.path.exists(os.path.join(self.cfg, "credentials.json")))
+
+
+class EnvironmentKey(CliTest):
+    def test_c2_api_key_wins_and_is_never_saved(self) -> None:
+        key = self.stub.add_key("management")
+        r = self.c2("whoami", C2_API_KEY=key)
+        self.assertEqual(r.code, 0, r.out)
+        self.assertEqual(r.field("key_source"), "C2_API_KEY")
+        self.assertFalse(os.path.exists(os.path.join(self.cfg, "credentials.json")))
+        self.assertEqual(self.stub.seen("GET", "/v1/account")[0]["headers"]["authorization"], f"Bearer {key}")
+
+    def test_c2_api_key_wins_over_a_saved_key(self) -> None:
+        saved = self.signed_in()
+        env_key = self.stub.add_key("management")
+        self.c2("whoami", C2_API_KEY=env_key)
+        self.assertEqual(self.stub.requests[-1]["headers"]["authorization"], f"Bearer {env_key}")
+        self.assertNotEqual(saved, env_key)
+
+    def test_invalid_env_key_is_not_replaced_by_sign_in(self) -> None:
+        r = self.c2("status", C2_API_KEY="cb_mk_" + "x" * 32)
+        self.assertEqual(r.code, 3)
+        self.assertContract(r)
+        self.assertEqual(r.field("error"), "invalid_api_key")
+        self.assertIn("C2_API_KEY", r.field("hint") or "")
+        self.assertEqual(r.field("link"), "https://www.cerebellumlabs.ai/cloud/keys/")
+        self.assertEqual(self.stub.seen("POST", "/v1/auth/device"), [])
+
+    def test_inference_key_on_a_management_command(self) -> None:
+        key = self.stub.add_key("inference")
+        self.stub.add_model("receipts-9b", "acme/receipts-9b")
+        r = self.c2("deploy", "acme/other", C2_API_KEY=key)
+        self.assertEqual(r.code, 3)
+        self.assertContract(r)
+        self.assertEqual(r.field("error"), "key_scope")
+        self.assertEqual(r.next, "c2 deploy acme/other")
+        # but it can call models and read their endpoint
+        self.assertEqual(self.c2("invoke", "receipts-9b", "hi", C2_API_KEY=key).code, 0)
+        self.assertEqual(self.c2("env", "receipts-9b", C2_API_KEY=key).code, 0)
+        r = self.c2("status", C2_API_KEY=key)
+        self.assertEqual(r.code, 0)
+        self.assertEqual(r.field("balance"), "unknown (it needs a management key)")
+
+    def test_env_key_with_control_characters_is_refused_locally(self) -> None:
+        r = self.c2("status", C2_API_KEY="cb_mk_abc\r\nX-Evil: 1")
+        self.assertEqual(r.code, 1)
+        self.assertEqual(r.field("error"), "invalid_api_key")
+        self.assertEqual(self.stub.requests, [])
+
+
+@unittest.skipIf(sys.platform == "win32", "pty is POSIX only")
+class TerminalSignIn(CliTest):
+    def test_person_at_a_terminal_waits_and_carries_on(self) -> None:
+        import pty
+
+        self.stub.approve_after_polls = 2
+        env = self.env(CLAUDECODE=None)  # a person, no agent
+        env.pop("CLAUDECODE", None)
+        main, sub = pty.openpty()
+        p = subprocess.Popen([sys.executable, "-m", "c2", "whoami"], stdin=sub, stdout=sub, stderr=sub, env=env, cwd=self.work)
+        os.close(sub)
+        out = b""
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            ready, _, _ = select.select([main], [], [], 0.5)
+            if ready:
+                try:
+                    chunk = os.read(main, 4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                out += chunk
+            if p.poll() is not None and not ready:
+                break
+        p.wait(10)
+        os.close(main)
+        text = out.decode("utf-8", "replace").replace("\r\n", "\n")
+        self.assertEqual(p.returncode, 0, text)
+        self.assertIn("Sign in to Cerebellum Cloud: open this link and press Approve.", text)
+        self.assertIn("https://www.cerebellumlabs.ai/cloud/device?code=", text)
+        self.assertIn("account: ada@example.com", text)
+        self.assertNotIn("status: needs_person", text)
+        self.assertTrue(text.rstrip().splitlines()[-1].startswith("next: "))
+        for secret in list(self.stub.keys) + list(self.stub.devices):
+            self.assertNotIn(secret, text)
