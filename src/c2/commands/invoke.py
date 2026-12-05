@@ -36,6 +36,9 @@ def invoke(ctx: Ctx, name: str, prompt: str, system: Optional[str], max_tokens: 
         tries += 1
         try:
             for raw in ctx.stream("/chat/completions", body, timeout=max(1.0, ctx.budget.remaining())):
+                if ctx.budget.remaining() <= 0:  # checked on every line, so keep-alive comments can't hold it past the budget
+                    out_of_time = True
+                    break
                 line = raw.decode("utf-8", "replace").strip()
                 if not line.startswith("data:"):
                     continue
@@ -68,9 +71,6 @@ def invoke(ctx: Ctx, name: str, prompt: str, system: Optional[str], max_tokens: 
                         finish = choice["finish_reason"]
                 if isinstance(chunk.get("usage"), dict):
                     usage = chunk["usage"]
-                if ctx.budget.remaining() <= 0:
-                    out_of_time = True
-                    break
             break
         except ApiError as e:
             fits = e.retry_after is not None and ctx.budget.remaining() > e.retry_after + 5
@@ -90,6 +90,8 @@ def invoke(ctx: Ctx, name: str, prompt: str, system: Optional[str], max_tokens: 
                 raise
             out_of_time = True
             break
+    if out_of_time and not answer and not reasoning and finish is None and not stream_error:
+        return _no_answer(ctx, name, m)
 
     r = Result(status="answered", next=["env", name, "--write", ".env"])
     text = "".join(answer)
@@ -123,11 +125,20 @@ def invoke(ctx: Ctx, name: str, prompt: str, system: Optional[str], max_tokens: 
 
 
 def _no_answer(ctx: Ctx, name: str, m: Dict[str, Any]) -> Result:
-    r = Result(status="no_answer", exit=NOT_FINISHED, next=list(ctx.self_cmd), data={"model": name})
-    r.error = {"code": "timeout", "message": f"No answer within {int(ctx.budget.elapsed())} s."}
-    r.add("model", name).add("error", "timeout").add("message", r.error["message"])
+    """No first token inside the budget. Worded from the model's ``awake`` field, read before the request: say the
+    model was asleep only when the API said so, and never promise when it will answer."""
     awake = m.get("awake")
     if awake is False:
-        r.add("note", "The model was asleep, so the request waits for it to wake. Run the same command again.")
-    r.add("cold_start", s(m, "cold_start"))
+        message = "No answer yet. A sleeping model wakes on the first request; run the same command again."
+    elif awake is True:
+        message = "No answer yet. The model was awake, so this was not a cold start; run the same command again."
+    else:
+        message = "No answer yet; run the same command again."
+    r = Result(status="no_answer", exit=NOT_FINISHED, next=list(ctx.self_cmd),
+               data={"model": name, "awake": awake if isinstance(awake, bool) else None})
+    r.error = {"code": "timeout", "message": message}
+    r.add("model", name).add("error", "timeout").add("message", message)
+    r.add("waited", f"{int(ctx.budget.elapsed())} s")
+    if awake is False:
+        r.add("cold_start", s(m, "cold_start"))
     return r

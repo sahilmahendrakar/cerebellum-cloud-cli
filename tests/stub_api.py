@@ -159,6 +159,7 @@ class Stub:
         self.answer = "Hello! How can I help?"
         self.usage = {"prompt_tokens": 12, "completion_tokens": 9}
         self.first_token_delay = 0.0
+        self.keepalive_s = 0.0  # the stream sends ": ping" comments for this long before the first token
         self.stream_error: Optional[Dict[str, Any]] = None
         self.chat_error: Optional[str] = None  # "model_unavailable" or "busy": the engine's pool says so
         # link sign-in (device.ts): a 5 s interval and 10-minute links; per address 5 pending, 10 new per 10 minutes,
@@ -930,6 +931,11 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("connection", "close")
         self.end_headers()
         self.close_connection = True
+        until = time.time() + st.keepalive_s
+        while time.time() < until:
+            self.wfile.write(b": ping\n\n")
+            self.wfile.flush()
+            time.sleep(0.25)
 
         def event(obj: Any) -> None:
             self.wfile.write(b"data: " + (obj if isinstance(obj, bytes) else json.dumps(obj).encode()) + b"\n\n")

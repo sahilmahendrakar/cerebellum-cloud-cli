@@ -332,12 +332,38 @@ class Invoke(Signed):
         self.assertEqual(r.next, "c2 status moving --wait")
 
     def test_sleeping_model_out_of_time_exits_4(self) -> None:
+        self.stub.models["receipts-9b"].awake = False
         self.stub.first_token_delay = 4
         r = self.run_c2("invoke", "receipts-9b", "hi", _C2_BUDGET_S="2")
         self.assertEqual(r.code, 4, r.out + r.err)
         self.assertContract(r)
         self.assertEqual(r.field("error"), "timeout")
+        self.assertEqual(r.field("message"), "No answer yet. A sleeping model wakes on the first request; run the same command again.")
+        self.assertEqual(r.field("cold_start"), "about 10-20 s, longer when GPUs are scarce")  # the API's words, not ours
         self.assertEqual(r.next, "c2 invoke receipts-9b hi")
+        j = self.run_c2("invoke", "receipts-9b", "hi", "--json", _C2_BUDGET_S="2")
+        self.assertEqual(j.code, 4)
+        self.assertEqual((j.json["status"], j.json["error"]["code"], j.json["awake"]), ("no_answer", "timeout", False))
+
+    def test_no_answer_claims_a_wake_only_when_the_api_said_asleep(self) -> None:
+        self.stub.first_token_delay = 4
+        for awake in (True, None):
+            with self.subTest(awake=awake):
+                self.stub.models["receipts-9b"].awake = awake
+                r = self.run_c2("invoke", "receipts-9b", "hi", _C2_BUDGET_S="2")
+                self.assertEqual(r.code, 4, r.out + r.err)
+                self.assertContract(r)
+                self.assertTrue((r.field("message") or "").startswith("No answer yet"), r.out)
+                self.assertNotRegex(r.out.lower(), r"asleep|sleeping|wakes|waking|cold_start:")
+
+    def test_keep_alive_comments_do_not_hold_it_past_the_budget(self) -> None:
+        self.stub.models["receipts-9b"].awake = False
+        self.stub.keepalive_s = 5
+        r = self.run_c2("invoke", "receipts-9b", "hi", _C2_BUDGET_S="2")
+        self.assertEqual(r.code, 4, r.out + r.err)
+        self.assertContract(r)
+        self.assertEqual(r.field("error"), "timeout")
+        self.assertIsNone(r.field("answer"))  # not an "(empty)" answer
 
     def test_stream_error(self) -> None:
         self.stub.answer = "one two three four five six"
