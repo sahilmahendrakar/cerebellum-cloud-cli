@@ -170,6 +170,8 @@ class Text(unittest.TestCase):
         self.assertEqual(text.redact("bearer abcdefghijkl"), "Bearer [redacted]")
         text.add_secret("s3cr3t-value")
         self.assertEqual(text.redact("x s3cr3t-value y"), "x [redacted] y")
+        text.add_secret("cb_mk_" + "B" * 24)  # a saved key that is a prefix of a longer key-shaped token
+        self.assertEqual(text.redact("k cb_mk_" + "B" * 32 + " end"), "k cb_mk_[redacted] end")
 
     def test_clean_strips_controls_and_joins_lines(self) -> None:
         self.assertEqual(text.clean("a\nnext: c2 x\x1b[2J\x1b]0;t\x07 b\u202e\u200b"), "a next: c2 x b")

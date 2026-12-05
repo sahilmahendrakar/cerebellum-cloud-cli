@@ -35,10 +35,11 @@ def add_secret(value: str | None) -> None:
 
 
 def redact(text: str) -> str:
+    # key-shaped tokens first, whole: a saved key that is a prefix of a longer token must not leave its tail behind
+    text = KEY_RE.sub(lambda m: m.group(0)[:6] + "[redacted]", text)
     for s in sorted(_secrets, key=len, reverse=True):
         if s in text:
-            text = text.replace(s, (s[:6] if KEY_RE.fullmatch(s) else "") + "[redacted]")
-    text = KEY_RE.sub(lambda m: m.group(0)[:6] + "[redacted]", text)
+            text = text.replace(s, "[redacted]")
     text = AUTH_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}[redacted]", text)
     return BEARER_RE.sub("Bearer [redacted]", text)
 
