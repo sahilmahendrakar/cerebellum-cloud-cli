@@ -94,6 +94,20 @@ class DeviceFlow(CliTest):
         r = self.c2("whoami")
         self.assertEqual(r.code, 0, r.out)
 
+    def test_starting_sign_in_is_tried_once(self) -> None:
+        for fault in ({"drop": True}, {"status": 502, "code": "server_error"}, {"status": 503, "code": "busy", "retry_after_s": 1}):
+            with self.subTest(fault=fault):
+                before = len(self.stub.seen("POST", "/v1/auth/device"))
+                self.stub.fault("/v1/auth/device", method="POST", **fault)
+                r = self.c2("whoami")
+                self.assertEqual(r.code, 1, r.out)
+                self.assertContract(r)
+                self.assertEqual(r.next, "c2 whoami")
+                posts = self.stub.seen("POST", "/v1/auth/device")[before:]
+                self.assertEqual(len(posts), 1)
+                self.assertNotIn("idempotency-key", posts[0]["headers"])
+        self.assertFalse(os.path.exists(os.path.join(self.cfg, "pending.json")))
+
     def test_device_request_carries_a_clean_device_name(self) -> None:
         self.c2("login")
         body = self.stub.seen("POST", "/v1/auth/device")[0]["body"]

@@ -131,7 +131,10 @@ def _drop_pending(ctx: Ctx) -> None:
 
 def _start(ctx: Ctx) -> Dict[str, Any]:
     body = {"device_name": device_name(), "agent": ctx.agent or None, "client": f"c2-cli/{__version__}"}
-    r = ctx.client.request("POST", "/auth/device", body={k: v for k, v in body.items() if v}, timeout=20)
+    # One try only: this route ignores Idempotency-Key, and every new code takes one of the few an address may hold
+    # pending, so a retry could leave codes nobody will use. A failure is reported; the next run starts again.
+    r = ctx.client.request("POST", "/auth/device", body={k: v for k, v in body.items() if v}, timeout=20,
+                           idempotent=False, retry=False)
     b = r.body if isinstance(r.body, dict) else {}
     code = b.get("device_code")
     link = safe_link(b.get("verification_uri_complete")) or safe_link(b.get("verification_uri"))
