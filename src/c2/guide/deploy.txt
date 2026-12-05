@@ -19,8 +19,9 @@ Following a deploy
     c2 status receipts-9b --wait
   It prints each step on stderr and stops when the model is ready (exit 0),
   failed (exit 1), needs a person (exit 3), or after 15 minutes (exit 4).
-  In Claude Code, give that command a 10-minute timeout. If it is stopped,
-  run it again: the deploy carries on at Cerebellum either way.
+  If your tool stops commands sooner (Claude Code: 10 minutes at most), pass
+  --timeout 9 and give the command a 10-minute timeout, so c2 ends first and
+  prints next:. If it is stopped anyway, run it again: the deploy carries on.
   `c2 deploy SOURCE --wait` does both in one command.
 
 States

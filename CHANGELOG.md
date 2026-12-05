@@ -1,0 +1,15 @@
+# Changelog
+
+All notable changes to c2 are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and versions follow [Semantic Versioning](https://semver.org/).
+
+## 0.1.0 - unreleased
+
+### Added
+
+- Commands: `deploy`, `inspect`, `status`, `invoke`, `env`, `logs`, `usage`, `delete`, `login`, `logout`, `whoami`,
+  `link huggingface`, `keys list|create|revoke`, `billing [add]` and `guide`.
+- Sign-in by link (the OAuth device flow), with the key saved per API URL.
+- `C2_API_KEY`, `C2_API_URL`, `C2_CONFIG_DIR` and `C2_DEBUG`.
+- Output for agents: `key: value` lines ending with one `next:` line, exit codes 0 to 4, and `--json`.
+- The `cerebellum-cloud` package, which installs the same tool.
