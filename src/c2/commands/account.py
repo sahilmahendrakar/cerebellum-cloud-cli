@@ -8,7 +8,7 @@ from c2 import fmt
 from c2.context import Ctx
 from c2.fmt import d, lst, n, s
 from c2.http import ApiError
-from c2.nextstep import safe_link
+from c2.nextstep import safe_link, valid_name
 from c2.output import NEEDS_PERSON, Result, fail
 from c2.text import clean, safe_code
 
@@ -77,8 +77,8 @@ def usage(ctx: Ctx, days: int) -> Result:
         r.add_table("by_model", rows)
         if len(by_model) > 15:
             r.add("more", f"{len(by_model) - 15} more models (c2 usage --json lists all)")
-        top = s(by_model[0], "model")
-        if top and top != "(deleted model)":
+        top = valid_name(by_model[0].get("model"))
+        if top:
             r.next = ["logs", top]
     r.add("balance", balance_text(d(u, "balance")))
     return r

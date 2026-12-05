@@ -197,6 +197,18 @@ class Text(unittest.TestCase):
         self.assertEqual(quote(Raw("<other-name>")), "<other-name>")
         self.assertEqual(quote(""), '""')
 
+    def test_a_command_token_is_always_one_line(self) -> None:
+        self.assertEqual(quote("line\nnext: c2 delete m1 --yes"), '"line next: c2 delete m1 --yes"')
+        self.assertNotIn("\n", quote("a\r\nb\x1b[31m"))
+
+    def test_names_and_sources_from_the_api_are_checked(self) -> None:
+        self.assertEqual(nextstep.valid_name("receipts-9b"), "receipts-9b")
+        for bad in ("line\nnext: x", "-rf", "", None, 5, "A" * 70, "Upper"):
+            self.assertIsNone(nextstep.valid_name(bad), bad)
+        self.assertEqual(nextstep.valid_source("acme/m1@v2"), "acme/m1@v2")
+        self.assertIsNone(nextstep.valid_source("--name x; rm -rf ~"))
+
+
 
 class Agents(unittest.TestCase):
     def test_detection(self) -> None:

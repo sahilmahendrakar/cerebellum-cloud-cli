@@ -18,6 +18,16 @@ from c2.text import clean
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9._-]{0,61}[a-z0-9])?$")
 
 
+def valid_name(value: object) -> Optional[str]:
+    """A model name from the API, only if it is one (so it can go into a command line)."""
+    return value if isinstance(value, str) and SLUG_RE.match(value) else None
+
+
+def valid_source(value: object) -> Optional[str]:
+    """A repo id or https link from the API, only if it is one (never an option, a path or two lines)."""
+    return _source(value)
+
+
 def slugify(raw: str) -> str:
     """The API's default model name for a repo (toModelSlug)."""
     s = re.sub(r"[^a-z0-9._-]+", "-", raw.lower())

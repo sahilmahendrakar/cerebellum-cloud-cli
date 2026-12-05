@@ -9,7 +9,7 @@ from c2 import fmt
 from c2.context import Ctx
 from c2.fmt import d, lst, n, s
 from c2.http import ApiError, NetError
-from c2.nextstep import deploy_cmd, pairs
+from c2.nextstep import deploy_cmd, pairs, valid_name, valid_source
 from c2.output import FAILED, NEEDS_PERSON, NOT_FINISHED, Cmd, Result
 from c2.source import Source
 from c2.text import safe_code
@@ -62,7 +62,7 @@ def endpoint(r: Result, m: Dict[str, Any], with_price: bool) -> None:
 
 def outcome(ctx: Ctx, r: Result, m: Dict[str, Any], source: Optional[Source], *, with_price: bool) -> None:
     """The status line, the lines that go with it, the exit code and next: for a model object."""
-    name = s(m, "name") or ctx.model or ""
+    name = valid_name(m.get("name")) or ctx.model or ""
     status = s(m, "status") or "unknown"
     r.status = status
     r.add("status", status_text(m))
@@ -237,7 +237,7 @@ def deploy(ctx: Ctx, src: Source, name: Optional[str], wait: bool, review: bool,
     except ApiError as e:
         raise ctx.api_failure(e) from None
     m = resp.body if isinstance(resp.body, dict) else {}
-    model = s(m, "name") or name or ""
+    model = valid_name(m.get("name")) or name or ""
     ctx.model = model
     how = "done"
     if wait and s(m, "status") in MOVING:
@@ -299,8 +299,9 @@ def status(ctx: Ctx, name: Optional[str], wait: bool, minutes: float) -> Result:
 
 
 def _repeatable(src: Dict[str, Any]) -> Optional[str]:
+    """The source as a repo id c2 can deploy again (only a well-formed one: it goes into a command line)."""
     if s(src, "type") == "hf" and s(src, "repo"):
-        return src["repo"] + (f"@{src['revision']}" if s(src, "revision") else "")
+        return valid_source(src["repo"] + (f"@{src['revision']}" if s(src, "revision") else ""))
     return None
 
 
@@ -339,13 +340,13 @@ def status_all(ctx: Ctx) -> Result:
 
 def _next_for_list(data: List[Dict[str, Any]]) -> Cmd:
     for m in data:
-        if s(m, "status") in MOVING and s(m, "name"):
+        if s(m, "status") in MOVING and valid_name(m.get("name")):
             return ["status", m["name"], "--wait"]
     for m in data:
-        if s(m, "status") == "ready" and s(m, "name"):
+        if s(m, "status") == "ready" and valid_name(m.get("name")):
             return ["invoke", m["name"], "Say hello"]
     for m in data:
-        if s(m, "name"):
+        if valid_name(m.get("name")):
             return ["status", m["name"]]
     return ["guide", "deploy"]
 
@@ -379,7 +380,7 @@ def inspect(ctx: Ctx, src: Source) -> Result:
         r.add("context_length", str(int(ctxlen)))
     r.add("features", fmt.features(m))
     deploys = s(m, "deploys")
-    suggested = s(m, "suggested_name")
+    suggested = valid_name(m.get("suggested_name"))
     if deploys == "now":
         r.add("deploys", "yes, at once")
         step = ctx.step_for(m.get("next"), "deploy", deploy_cmd(src.shown, suggested))

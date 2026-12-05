@@ -32,6 +32,7 @@ Cmd = Sequence[Union[str, Raw]]
 def quote(token: str) -> str:
     if isinstance(token, Raw):
         return str(token)
+    token = strip_controls(token.replace("\r", " ").replace("\n", " "))  # a command is always one line
     if token and all(c.isalnum() or c in "-_./:@=,+%" for c in token):
         return token
     if not any(c in token for c in '"$`\\!\n'):

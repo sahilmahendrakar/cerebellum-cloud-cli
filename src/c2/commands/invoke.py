@@ -51,7 +51,10 @@ def invoke(ctx: Ctx, name: str, prompt: str, system: Optional[str], max_tokens: 
                 if isinstance(chunk.get("error"), dict):
                     stream_error = chunk["error"]
                     break
-                for choice in chunk.get("choices") or []:
+                choices = chunk.get("choices")
+                for choice in choices if isinstance(choices, list) else []:
+                    if not isinstance(choice, dict):
+                        continue
                     delta = d(choice, "delta")
                     text = delta.get("content")
                     think = delta.get("reasoning_content") or delta.get("reasoning")

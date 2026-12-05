@@ -86,7 +86,8 @@ class Ctx:
         if e.request_id:
             r.error["request_id"] = str(e.request_id)
         r.add("error", e.code, 80).add("message", e.message, 500)
-        for b in e.error.get("blockers") or []:
+        blockers = e.error.get("blockers")
+        for b in blockers if isinstance(blockers, list) else []:
             if isinstance(b, dict):
                 r.add("blocker", f"{safe_code(b.get('code'), 'unknown')}: {b.get('message')}", 300)
         if e.retry_after is not None:

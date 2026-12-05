@@ -12,6 +12,7 @@ from c2.config import is_local
 from c2.context import Ctx
 from c2.fmt import lst, s
 from c2.http import ApiError
+from c2.nextstep import valid_name
 from c2.output import Raw, Result, fail
 from c2.text import add_secret, clean
 
@@ -77,7 +78,7 @@ def env(ctx: Ctx, name: str, path: Optional[str], new_key: bool) -> Result:
     except ApiError as e:
         raise ctx.api_failure(e) from None
     m = m if isinstance(m, dict) else {}
-    model = s(m, "name") or name
+    model = valid_name(m.get("name")) or name
     base_url = s(m, "base_url") or ctx.api
     status = s(m, "status") or "unknown"
     if not path:
