@@ -140,6 +140,24 @@ class GitState:
     error: Optional[str] = None  # git couldn't answer for a file inside a repository: c2 writes no key there
 
 
+# A repository's own config must not run code when c2 asks git about a file: no fsmonitor hook (ls-files would run
+# it), no hooks, no pager, no optional locks. Aliases can't shadow the built-in commands c2 runs (rev-parse,
+# ls-files, check-ignore), and every path comes after "--".
+GIT_SAFE = ["-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-c", "core.pager=cat", "--no-optional-locks"]
+GIT_TIMEOUT_S = 10
+# What git sees of the environment: enough to find itself and the user's own ignore rules, nothing that redirects it
+# (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_CONFIG_PARAMETERS ...) or prompts.
+_GIT_ENV_KEEP = ("PATH", "HOME", "USERPROFILE", "XDG_CONFIG_HOME", "SYSTEMROOT", "SystemRoot", "TEMP", "TMP", "TMPDIR",
+                 "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "COMSPEC", "PATHEXT", "WINDIR")
+
+
+def git_env() -> Dict[str, str]:
+    env = {k: os.environ[k] for k in _GIT_ENV_KEEP if k in os.environ}
+    env.update({"GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_PAGER": "cat", "PAGER": "cat",
+                "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"})
+    return env
+
+
 def inside_repo(directory: str) -> Optional[str]:
     """The nearest folder at or above ``directory`` that holds a ``.git`` entry (a folder or a worktree's file)."""
     d = os.path.abspath(directory)
@@ -171,7 +189,8 @@ def git_state(path: str) -> GitState:
 
     def run(*args: str) -> Tuple[int, str]:
         try:
-            p = subprocess.run([git, *args], cwd=directory, capture_output=True, stdin=subprocess.DEVNULL, timeout=10)
+            p = subprocess.run([git, *GIT_SAFE, *args], cwd=directory, env=git_env(), capture_output=True, stdin=subprocess.DEVNULL,
+                               timeout=GIT_TIMEOUT_S)
         except subprocess.TimeoutExpired:
             return -1, "git took too long to answer"
         except (OSError, subprocess.SubprocessError) as e:

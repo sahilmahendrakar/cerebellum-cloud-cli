@@ -198,6 +198,25 @@ class EnvWithGit(CliTest):
         os.lchown(self.work, nobody, -1)
         self.assertRefusedWhenGitCantAnswer()
 
+    @unittest.skipIf(sys.platform == "win32", "a shell script as the hook")
+    def test_a_hostile_repository_config_runs_nothing(self) -> None:
+        # git runs core.fsmonitor's command for ls-files; a repository c2 writes into must not get to run code
+        self.git("init", "-q")
+        marker = os.path.join(self.tmp, "PWNED")
+        hook = os.path.join(self.tmp, "hook.sh")
+        with open(hook, "w") as f:
+            f.write(f"#!/bin/sh\necho ran >> {marker}\nexit 1\n")
+        os.chmod(hook, 0o755)
+        for k, v in (("core.fsmonitor", hook), ("core.pager", hook), ("core.hooksPath", self.tmp), ("alias.ls-files", f"!{hook}"),
+                     ("core.untrackedCache", "true")):
+            self.git("config", k, v)
+        decoy = os.path.join(self.tmp, "decoy")
+        os.makedirs(decoy)
+        r = self.c2("env", "receipts-9b", "--write", ".env", env=self.env(C2_API_KEY=self.key, GIT_DIR=decoy, GIT_PAGER=hook))
+        self.assertEqual(r.code, 0, r.out + r.err)
+        self.assertEqual(r.field("gitignore"), ".env is NOT ignored by git; add it to .gitignore before committing")
+        self.assertFalse(os.path.exists(marker), "git ran a command from the repository's config")
+
     def test_a_hostile_base_url_is_not_written(self) -> None:
         self.stub.base_url = "https://api.example.com/v1\nEVIL=1"
         keys_before = len(self.stub.keys)
