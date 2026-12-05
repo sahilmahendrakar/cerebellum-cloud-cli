@@ -76,9 +76,10 @@ def command_for_call(call: Dict[str, Any]) -> Optional[Cmd]:
             name = body.get("name") if isinstance(body.get("name"), str) and SLUG_RE.match(body["name"]) else None
             return deploy_cmd(source, name, body.get("request_review") is True)
         return None
+    # Never a destructive or irreversible step (delete, revoke, sign out, checkout): those are the person's call,
+    # made by typing them. A call like that maps to nothing, and the caller's fallback (a read) is printed instead.
     if path.startswith("/v1/models/") and method == "DELETE":
-        name = _model_from(path, "/v1/models/")
-        return ["delete", name, "--yes"] if name else None
+        return None
     if path == "/v1/inspect" and method == "POST":
         source = _source(body.get("source"))
         return ["inspect", source] if source else None
@@ -86,8 +87,7 @@ def command_for_call(call: Dict[str, Any]) -> Optional[Cmd]:
         model = body.get("model")
         return ["invoke", model, "Say hello"] if isinstance(model, str) and SLUG_RE.match(model) else None
     if path == "/v1/billing/checkout" and method == "POST":
-        amount = body.get("amount_usd")
-        return ["billing", "add", str(amount)] if isinstance(amount, int) and not isinstance(amount, bool) else ["billing"]
+        return ["billing"]
     if path == "/v1/auth/device" and method == "POST":
         return ["login"]
     if path == "/v1/account" and method == "GET":
@@ -95,7 +95,7 @@ def command_for_call(call: Dict[str, Any]) -> Optional[Cmd]:
     if path == "/v1/keys" and method == "GET":
         return ["keys", "list"]
     if path == "/v1/keys/current" and method == "DELETE":
-        return ["logout"]
+        return None
     if path == "/v1/usage" and method == "GET":
         return ["usage"]
     if path == "/v1/requests" and method == "GET":

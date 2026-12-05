@@ -14,7 +14,7 @@ from c2.context import Ctx
 from c2.fmt import lst, s
 from c2.http import ApiError, NetError
 from c2.nextstep import UUID_RE, valid_name
-from c2.output import Raw, Result, fail
+from c2.output import Result, fail
 from c2.text import add_secret, clean
 
 KEY_VAR, URL_VAR, MODEL_VAR = "CEREBELLUM_API_KEY", "CEREBELLUM_BASE_URL", "CEREBELLUM_MODEL"
@@ -179,7 +179,7 @@ def keys_list(ctx: Ctx) -> Result:
     keys = [k for k in lst(body, "data") if isinstance(k, dict)]
     fields = ("id", "name", "kind", "status", "current", "created_at", "last_used_at", "expires_at", "last4")
     shown = [{k: x.get(k) for k in fields} for x in keys]
-    r = Result(status="listed", data={"keys": shown}, next=["keys", "create", "NAME", "--write", ".env"])
+    r = Result(status="listed", data={"keys": shown}, next=["status"])
     if not keys:
         r.add("keys", "none")
         return r
@@ -191,7 +191,6 @@ def keys_list(ctx: Ctx) -> Result:
     r.add_table("keys", rows)
     if len(keys) > 20:
         r.add("more", f"{len(keys) - 20} more keys (c2 keys list --json lists all)")
-    r.next = ["keys", "revoke", Raw("<ID>")]
     return r
 
 

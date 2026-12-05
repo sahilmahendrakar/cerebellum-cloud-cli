@@ -80,7 +80,7 @@ COMMANDS: Dict[str, Command] = {
     ),
     "delete": Command(
         "c2 delete MODEL --yes",
-        "Delete a model and its endpoint. Without --yes it deletes nothing and\nprints what would go.",
+        "Delete a model and its endpoint, permanently. Without --yes it deletes\nnothing (exit 2).",
         "c2 delete receipts-9b --yes",
         [("--yes", "really delete")],
         "deploy",

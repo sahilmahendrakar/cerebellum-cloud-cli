@@ -366,6 +366,11 @@ class Account(Signed):
         self.assertEqual(r.next, "c2 billing")
         r = self.run_c2("billing", "add", "2")
         self.assertEqual((r.code, r.field("error")), (1, "invalid_request"))
+        self.stub.credits = 0  # out of credits: say how to add some, but don't make the checkout the next step
+        r = self.run_c2("billing")
+        self.assertEqual(r.code, 0)
+        self.assertIn("c2 billing add 5 makes a checkout link", r.field("hint") or "")
+        self.assertEqual(r.next, "c2 status")
 
     def test_link_huggingface(self) -> None:
         r = self.run_c2("link", "hf")
@@ -381,6 +386,7 @@ class Account(Signed):
         self.assertEqual(r.code, 0)
         self.assertContract(r)
         self.assertIn("ci", r.out)
+        self.assertEqual(r.next, "c2 status")  # never a revoke
         inference = self.stub.add_key("inference", name="old")
         kid = self.stub.keys[inference]["id"]
         r = self.run_c2("keys", "revoke", kid)
@@ -399,9 +405,12 @@ class Account(Signed):
         r = self.run_c2("delete", "receipts-9b")
         self.assertEqual(r.code, 2)
         self.assertContract(r)
-        self.assertEqual(r.next, "c2 delete receipts-9b --yes")
+        self.assertEqual(r.lines, ["error: usage", "message: Deleting receipts-9b is permanent. Add --yes to delete it.",
+                                   "usage: c2 delete MODEL --yes", "next: c2 status receipts-9b"])
         self.assertIn("receipts-9b", self.stub.models)
-        self.assertEqual(self.stub.seen("DELETE", "/v1/models"), [])
+        self.assertEqual(self.stub.requests, [])  # a usage error: no call at all
+        r = self.run_c2("delete", "receipts-9b", "--json")
+        self.assertEqual((r.code, r.json["error"]["code"], r.json["next"]["run"]), (2, "usage", "c2 status receipts-9b"))
 
 
 class Errors(Signed):

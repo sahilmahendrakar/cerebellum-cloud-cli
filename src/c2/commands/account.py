@@ -126,8 +126,12 @@ def billing(ctx: Ctx) -> Result:
     r.add("plan", s(a, "plan"))
     total = n(c, "total_usd")
     low = n(d(d(a, "limits"), "top_up_usd"), "min")
-    if total is not None and total <= 0 and low is not None:
-        r.next = ["billing", "add", str(int(low))]
+    if total is not None and total <= 0:
+        # spending money is the person's call: say how, but don't make it the next step
+        amount = f"{int(low)}" if low is not None else "AMOUNT"
+        r.add("hint", f"Out of credits. If the person wants to add some, c2 billing add {amount} makes a checkout link for them "
+                      "(nothing is charged until they pay).")
+        r.next = ["status"]
     return r
 
 

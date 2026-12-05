@@ -51,5 +51,5 @@ Running it again
 
 Listing and deleting
   c2 status                 every model, its status, size and price
-  c2 delete receipts-9b     prints what would go; add --yes to delete
+  c2 delete receipts-9b --yes   deletes it; without --yes, nothing (exit 2)
   Delete test models when you are done. A deleted model can be deployed again.

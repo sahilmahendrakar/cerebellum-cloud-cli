@@ -448,21 +448,8 @@ def inspect(ctx: Ctx, src: Source) -> Result:
     return r
 
 
-def delete(ctx: Ctx, name: str, yes: bool) -> Result:
-    if not yes:
-        try:
-            m = ctx.call("GET", f"/models/{name}").body
-        except ApiError as e:
-            raise ctx.api_failure(e) from None
-        m = m if isinstance(m, dict) else {}
-        r = Result(status="not_deleted", exit=2, data={"model": m}, next=["delete", name, "--yes"])
-        r.error = {"code": "confirm_needed", "message": "Nothing was deleted: c2 delete needs --yes."}
-        r.add("error", "confirm_needed").add("message", r.error["message"])
-        r.add("would_delete", f"{name} ({s(m, 'status') or 'unknown status'}), its endpoint and its pending deploy, if any")
-        src = _repeatable(d(m, "source"))
-        if src:
-            r.add("redeploy", f"it can be deployed again from {src}")
-        return r
+def delete(ctx: Ctx, name: str) -> Result:
+    """DELETE /v1/models/{name}. Only with --yes (cli.py refuses it without, before any call)."""
     try:
         ctx.call("DELETE", f"/models/{name}")
     except ApiError as e:

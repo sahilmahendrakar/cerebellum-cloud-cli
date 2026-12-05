@@ -27,9 +27,10 @@ MAX_PROMPT_IN_NEXT = 200
 
 
 class UsageError(Exception):
-    def __init__(self, command: Optional[str], message: str):
+    def __init__(self, command: Optional[str], message: str, next: Optional[List[Any]] = None):
         self.command = command
         self.message = message
+        self.next = next  # instead of COMMAND --help
         super().__init__(message)
 
 
@@ -232,6 +233,9 @@ def run(ctx_args: argparse.Namespace, env: Any, printer: Printer) -> Result:
         raise UsageError(command, "--wait needs a MODEL.")
     if command in ("invoke", "env", "logs", "delete"):
         _model(a, command)
+    if command == "delete" and not a.yes:
+        # never prints the delete itself as the next step: deleting is the person's call, made by typing --yes
+        raise UsageError(command, f"Deleting {a.model} is permanent. Add --yes to delete it.", next=["status", a.model])
     if command == "invoke":
         if a.prompt is None:
             raise UsageError(command, 'PROMPT is required (use - to read it from stdin).')
@@ -294,7 +298,7 @@ def _dispatch(ctx: Ctx, command: str, a: argparse.Namespace, src: Optional[Sourc
     if command == "usage":
         return account.usage(ctx, a.days)
     if command == "delete":
-        return models.delete(ctx, a.model, a.yes)
+        return models.delete(ctx, a.model)
     if command == "login":
         return auth.login(ctx)
     if command == "logout":
@@ -350,7 +354,7 @@ def _usage_result(e: UsageError) -> Result:
     r.add("error", "usage").add("message", e.message, 400)
     if command and command in helptext.COMMANDS:
         r.add_raw("usage", helptext.COMMANDS[command].usage)
-        r.next = [command, "--help"]
+        r.next = e.next or [command, "--help"]
     else:
         r.add_raw("usage", "c2 COMMAND [options]; c2 --help lists the commands")
         r.next = ["--help"]

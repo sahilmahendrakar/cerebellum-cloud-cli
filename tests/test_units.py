@@ -26,15 +26,15 @@ class NextStep(unittest.TestCase):
             # c2 doesn't copy the API's default-name rule, so a name the API sends is always kept
             (("POST", "/v1/models", {"source": "acme/receipts-9b", "name": "receipts-9b"}), ["deploy", "acme/receipts-9b", "--name", "receipts-9b"]),
             (("POST", "/v1/models", {"source": "acme/x", "request_review": True}), ["deploy", "acme/x", "--request-review"]),
-            (("DELETE", "/v1/models/receipts-9b"), ["delete", "receipts-9b", "--yes"]),
+            (("DELETE", "/v1/models/receipts-9b"), None),  # never a destructive next step
             (("POST", "/v1/inspect", {"source": "acme/receipts-9b"}), ["inspect", "acme/receipts-9b"]),
             (("POST", "/v1/chat/completions", {"model": "receipts-9b"}), ["invoke", "receipts-9b", "Say hello"]),
-            (("POST", "/v1/billing/checkout", {"amount_usd": 25}), ["billing", "add", "25"]),
+            (("POST", "/v1/billing/checkout", {"amount_usd": 25}), ["billing"]),  # spending is the person's call
             (("POST", "/v1/billing/checkout", {"amount_usd": "25; rm"}), ["billing"]),
             (("POST", "/v1/auth/device"), ["login"]),
             (("GET", "/v1/account"), ["whoami"]),
             (("GET", "/v1/keys"), ["keys", "list"]),
-            (("DELETE", "/v1/keys/current"), ["logout"]),
+            (("DELETE", "/v1/keys/current"), None),  # signing out (revoking) is never the next step
             (("GET", "/v1/usage"), ["usage"]),
             (("GET", "/v1/requests?model=receipts-9b"), ["logs", "receipts-9b"]),
         ]
