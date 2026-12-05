@@ -1,0 +1,395 @@
+"""deploy, inspect, status and delete: POST /v1/models, POST /v1/inspect, GET/DELETE /v1/models/{name}."""
+
+from __future__ import annotations
+
+import time
+from typing import Any, Dict, List, Optional, Tuple
+
+from c2 import fmt
+from c2.context import Ctx
+from c2.fmt import d, lst, n, s
+from c2.http import ApiError, NetError
+from c2.nextstep import deploy_cmd, pairs
+from c2.output import FAILED, NEEDS_PERSON, NOT_FINISHED, Cmd, Result
+from c2.source import Source
+from c2.text import safe_code
+
+MOVING = ("inspecting", "importing", "deploying")
+DEFAULT_WAIT_MIN = 15.0
+
+
+# ------------------------------------------------------------------------------------------------ rendering
+
+
+def describe(r: Result, m: Dict[str, Any], *, cold_start: bool = False) -> None:
+    """What the model is: the inspect/deploy fields, each only when the API returned it."""
+    r.add("detected", fmt.detected(m))
+    r.add("weights", fmt.weights(m))
+    r.add("engine", fmt.engine(m))
+    r.add("size", fmt.size(m))
+    r.add("price", fmt.price(m))
+    if cold_start:
+        r.add("cold_start", s(m, "cold_start"))
+    notes(r, m)
+
+
+def notes(r: Result, m: Dict[str, Any]) -> None:
+    for w in lst(m, "warnings")[:5]:
+        r.add("warning", w, 300)
+    for h in lst(m, "hints")[:5]:
+        r.add("hint", h, 300)
+
+
+def status_text(m: Dict[str, Any]) -> str:
+    status = s(m, "status") or "unknown"
+    step = fmt.step(m)
+    if status == "ready":
+        t0, t1 = fmt.parse_time(m.get("created_at")), fmt.parse_time(m.get("ready_at"))
+        return f"ready ({fmt.duration((t1 - t0).total_seconds())})" if t0 and t1 and t1 >= t0 else "ready"
+    return f"{status} ({step})" if step else status
+
+
+def endpoint(r: Result, m: Dict[str, Any], with_price: bool) -> None:
+    r.add("base_url", s(m, "base_url"))
+    if with_price:
+        r.add("price", fmt.price(m))
+    ctxlen = n(m, "context_length")
+    if ctxlen is not None:
+        r.add("context_length", str(int(ctxlen)))
+    r.add("features", fmt.features(m))
+    r.add("cold_start", s(m, "cold_start"))
+
+
+def outcome(ctx: Ctx, r: Result, m: Dict[str, Any], source: Optional[Source], *, with_price: bool) -> None:
+    """The status line, the lines that go with it, the exit code and next: for a model object."""
+    name = s(m, "name") or ctx.model or ""
+    status = s(m, "status") or "unknown"
+    r.status = status
+    r.add("status", status_text(m))
+    api_next = m.get("next")
+    wait_cmd: Cmd = ["status", name, "--wait"]
+    if status in MOVING:
+        r.next = wait_cmd
+        return
+    if status == "ready":
+        endpoint(r, m, with_price)
+        r.add_raw("test", ctx.printer.command(["invoke", name, "Say hello"]))
+        r.next = ["env", name, "--write", ".env"]
+        return
+    if status != "failed":
+        r.add("message", s(m, "status_message"), 500)
+    if status == "failed":
+        err = d(m, "error")
+        code = safe_code(s(err, "code"), "deploy_failed")
+        r.error = {"code": code, "message": s(err, "message") or s(m, "status_message") or "The deploy failed."}
+        if s(err, "step"):
+            r.error["step"] = err["step"]
+        r.add("error", code, 80).add("message", r.error["message"], 500)
+        for b in lst(err, "blockers")[:8]:
+            if isinstance(b, dict):
+                r.add("blocker", f"{safe_code(s(b, 'code'), 'unknown')}: {s(b, 'message') or ''}", 300)
+        src = source.shown if source else None
+        step = ctx.step_for(api_next, code, ["deploy", src] if src else ["status", name])
+        _apply(r, step)
+        if step.kind != "person":
+            r.exit = FAILED
+        return
+    if status == "needs_review":
+        r.error = {"code": "needs_review", "message": s(m, "status_message") or "This model needs our review before it can deploy."}
+        r.add("error", "needs_review", 80)
+        r.add("note", "Submitting asks Cerebellum to review it by hand. Ask the person before you submit it.")
+        step = ctx.step_for(api_next, "needs_review", deploy_cmd(source.shown, name, True) if source else ["status", name])
+        if source and source.links:
+            step.cmd = ["deploy", "<the same download links>", "--name", name, "--request-review"]
+        r.add("hint", step.hint, 300)
+        r.next = step.cmd
+        r.exit = FAILED
+        return
+    step = ctx.step_for(api_next, status, ["status", name])
+    if status == "paused" and step.kind != "person":
+        step.cmd = wait_cmd if step.cmd and "--wait" in step.cmd else ["status", name]
+    elif step.kind != "person":
+        step.cmd = ["status", name]  # requested, waitlisted, or a status this version doesn't know
+    _apply(r, step)
+
+
+def _apply(r: Result, step) -> None:
+    for label, value in pairs(step):
+        if label == "link":
+            r.add_raw(label, value)
+        else:
+            r.add(label, value, 400)
+    r.next = step.cmd
+    if step.kind == "person":
+        r.person = {"ask": step.ask or "", "link": step.link or ""}
+        r.exit = NEEDS_PERSON
+
+
+# ------------------------------------------------------------------------------------------------ waiting
+
+
+def _transient(e: Exception) -> bool:
+    if isinstance(e, NetError):
+        return e.code in ("network_error", "timeout", "bad_response")
+    return isinstance(e, ApiError) and (e.status >= 500 or e.status == 429)
+
+
+def _get(ctx: Ctx, name: str, hold: int, deadline: float, started: float) -> Optional[Dict[str, Any]]:
+    """GET /v1/models/{name}, retried through dropped connections, 5xx and 429 until ``deadline`` (then None)."""
+    tries = 0
+    while True:
+        try:
+            body = ctx.call("GET", f"/models/{name}", query={"wait": hold} if hold else None, timeout=hold + 20, idempotent=False).body
+            return body if isinstance(body, dict) else {}
+        except (NetError, ApiError) as e:
+            if not _transient(e):
+                raise
+            tries += 1
+            pause = e.retry_after if isinstance(e, ApiError) and e.retry_after is not None else min(30.0, 2.0 ** tries)
+            if time.monotonic() + pause >= deadline:
+                return None
+            at = fmt.clock(time.monotonic() - started)
+            ctx.printer.progress(f"[{at}] the API didn't answer ({e.code}); trying again in {int(pause)} s")
+            time.sleep(pause)
+
+
+def follow(ctx: Ctx, name: str, m: Optional[Dict[str, Any]], minutes: float) -> Tuple[Dict[str, Any], str]:
+    """Long-polls GET /v1/models/{name}?wait=50 until the model stops moving. Returns (model, how)."""
+    deadline = time.monotonic() + minutes * 60
+    started = time.monotonic()
+    seen = set()
+
+    def report(obj: Dict[str, Any]) -> None:
+        st = d(obj, "step")
+        mark = (s(obj, "status"), n(st, "n"), s(st, "key"))
+        text = fmt.step(obj)
+        if text and mark not in seen and s(obj, "status") in MOVING:
+            seen.add(mark)
+            ctx.printer.progress(f"[{fmt.clock(time.monotonic() - started)}] {text}")
+
+    try:
+        if m is None:
+            m = _get(ctx, name, 0, deadline, started)
+            if m is None:
+                raise NetError("timeout", "The API didn't answer before the wait ended.")
+        report(m)
+        while s(m, "status") in MOVING:
+            left = deadline - time.monotonic()
+            if left < 2:
+                return m, "timeout"
+            hold = max(1, min(50, int(left) - 1))
+            got = _get(ctx, name, hold, deadline, started)
+            if got is None:
+                return m, "timeout"
+            m = got
+            report(m)
+    except KeyboardInterrupt:
+        if m is None:
+            raise
+        return m, "interrupted"
+    return m, "done"
+
+
+def _stopped(r: Result, how: str, name: str, minutes: float) -> None:
+    again: Cmd = ["status", name, "--wait"] + (["--timeout", fmt.num(minutes)] if minutes != DEFAULT_WAIT_MIN else [])
+    if how == "interrupted":
+        r.add("note", "Stopped waiting. The deploy continues.")
+    else:
+        r.add("note", f"Still in progress after {fmt.num(minutes)} min. The deploy continues.")
+    r.exit = NOT_FINISHED
+    r.next = again
+
+
+# ------------------------------------------------------------------------------------------------ commands
+
+
+def deploy(ctx: Ctx, src: Source, name: Optional[str], wait: bool, review: bool, minutes: float) -> Result:
+    body: Dict[str, Any] = {"source": src.value, "wait": 20}
+    if name:
+        body["name"] = name
+    if review:
+        body["request_review"] = True
+    try:
+        resp = ctx.call("POST", "/models", body=body, timeout=45)
+    except ApiError as e:
+        raise ctx.api_failure(e) from None
+    m = resp.body if isinstance(resp.body, dict) else {}
+    model = s(m, "name") or name or ""
+    ctx.model = model
+    r = Result(data={"model": m})
+    r.add("model", model)
+    describe(r, m)
+    if wait and s(m, "status") in MOVING:
+        m, how = _follow(ctx, model, m, minutes)
+        r.data["model"] = m
+        outcome(ctx, r, m, src, with_price=False)
+        if how != "done":
+            _stopped(r, how, model, minutes)
+        return r
+    outcome(ctx, r, m, src, with_price=False)
+    return r
+
+
+def _follow(ctx: Ctx, name: str, m: Optional[Dict[str, Any]], minutes: float) -> Tuple[Dict[str, Any], str]:
+    try:
+        return follow(ctx, name, m, minutes)
+    except ApiError as e:
+        raise ctx.api_failure(e) from None
+
+
+def status(ctx: Ctx, name: Optional[str], wait: bool, minutes: float) -> Result:
+    if not name:
+        return status_all(ctx)
+    how = "done"
+    if wait:
+        m, how = _follow(ctx, name, None, minutes)
+    else:
+        try:
+            body = ctx.call("GET", f"/models/{name}").body
+        except ApiError as e:
+            raise ctx.api_failure(e) from None
+        m = body if isinstance(body, dict) else {}
+    r = Result(data={"model": m})
+    r.add("model", s(m, "name") or name)
+    src = d(m, "source")
+    source = Source(_repeatable(src), links=False) if _repeatable(src) else None
+    outcome(ctx, r, m, source, with_price=True)
+    if how != "done":
+        _stopped(r, how, name, minutes)
+    return r
+
+
+def _repeatable(src: Dict[str, Any]) -> Optional[str]:
+    if s(src, "type") == "hf" and s(src, "repo"):
+        return src["repo"] + (f"@{src['revision']}" if s(src, "revision") else "")
+    return None
+
+
+def status_all(ctx: Ctx) -> Result:
+    try:
+        models = ctx.call("GET", "/models", query={"status": "all"}).body
+    except ApiError as e:
+        raise ctx.api_failure(e) from None
+    data = [x for x in lst(models, "data") if isinstance(x, dict)]
+    balance: Optional[Dict[str, Any]] = None
+    try:
+        acct = ctx.call("GET", "/account").body
+        balance = d(acct, "credits") or None
+    except ApiError as e:
+        if e.code not in ("key_scope",):
+            raise ctx.api_failure(e) from None
+    r = Result(status="listed", data={"models": data, "balance": balance})
+    if data:
+        rows: List[List[str]] = [["NAME", "STATUS", "SIZE", "PRICE IN/OUT PER 1M"]]
+        for m in data[:20]:
+            p = d(m, "price")
+            price = f"{fmt.usd(n(p, 'input_per_mtok'))} / {fmt.usd(n(p, 'output_per_mtok'))}" if p else "-"
+            rows.append([s(m, "name") or "?", s(m, "status") or "?", fmt.size(m) or "-", price])
+        r.add_table("models", rows)
+        if len(data) > 20:
+            r.add("more", f"{len(data) - 20} more models (c2 status --json lists all)")
+    else:
+        r.add("models", "none yet")
+    if balance is not None:
+        r.add("balance", fmt.usd(n(balance, "total_usd")))
+    else:
+        r.add("balance", "unknown (it needs a management key)")
+    r.next = _next_for_list(data)
+    return r
+
+
+def _next_for_list(data: List[Dict[str, Any]]) -> Cmd:
+    for m in data:
+        if s(m, "status") in MOVING and s(m, "name"):
+            return ["status", m["name"], "--wait"]
+    for m in data:
+        if s(m, "status") == "ready" and s(m, "name"):
+            return ["invoke", m["name"], "Say hello"]
+    for m in data:
+        if s(m, "name"):
+            return ["status", m["name"]]
+    return ["guide", "deploy"]
+
+
+def inspect(ctx: Ctx, src: Source) -> Result:
+    hold = max(1, min(40, int(ctx.budget.remaining()) - 8))
+    try:
+        resp = ctx.call("POST", "/inspect", body={"source": src.value, "wait": hold}, timeout=hold + 8)
+    except ApiError as e:
+        raise ctx.api_failure(e) from None
+    m = resp.body if isinstance(resp.body, dict) else {}
+    r = Result(status=s(m, "status") or "unknown", data={"inspection": m})
+    if s(m, "status") == "inspecting":
+        step = fmt.step(m) or "reading the model"
+        r.add("status", f"inspecting ({step})")
+        r.add("note", "Still reading the source. Run the same command again: it picks up the same inspection.")
+        r.exit, r.next = NOT_FINISHED, list(ctx.self_cmd)
+        return r
+    if s(m, "status") == "failed":
+        err = d(m, "error")
+        code = safe_code(s(err, "code"), "server_error")
+        r.error = {"code": code, "message": s(err, "message") or "The inspection failed."}
+        r.add("status", "failed").add("error", code, 80).add("message", r.error["message"], 500)
+        _apply(r, ctx.step_for(m.get("next"), code, list(ctx.self_cmd)))
+        if r.exit != NEEDS_PERSON:
+            r.exit = FAILED
+        return r
+    describe(r, m, cold_start=True)
+    ctxlen = n(m, "context_length")
+    if ctxlen is not None:
+        r.add("context_length", str(int(ctxlen)))
+    r.add("features", fmt.features(m))
+    deploys = s(m, "deploys")
+    suggested = s(m, "suggested_name")
+    if deploys == "now":
+        r.add("deploys", "yes, at once")
+        step = ctx.step_for(m.get("next"), "deploy", deploy_cmd(src.shown, suggested))
+        r.next = step.cmd if not src.links else ["deploy", "<the same download links>", "--name", suggested or "NAME"]
+        return r
+    if deploys == "needs_review":
+        r.add("deploys", "after our review (not at once)")
+        r.add("summary", s(m, "summary"), 400)
+        r.add("note", "Submitting asks Cerebellum to review it by hand. Ask the person before you submit it.")
+        r.next = deploy_cmd(src.shown, suggested, True)
+        return r
+    err = d(m, "error")
+    code = safe_code(s(err, "code"), "not_deployable")
+    r.status = "blocked"
+    r.error = {"code": code, "message": s(err, "message") or "This model can't be deployed.", "blockers": lst(m, "blockers")}
+    r.add("deploys", "no").add("error", code, 80).add("message", r.error["message"], 500)
+    for b in lst(m, "blockers")[:8]:
+        if isinstance(b, dict):
+            r.add("blocker", f"{safe_code(s(b, 'code'), 'unknown')}: {s(b, 'message') or ''}", 300)
+    _apply(r, ctx.step_for(m.get("next"), code, list(ctx.self_cmd)))
+    if r.exit != NEEDS_PERSON:
+        r.exit = FAILED
+    return r
+
+
+def delete(ctx: Ctx, name: str, yes: bool) -> Result:
+    if not yes:
+        try:
+            m = ctx.call("GET", f"/models/{name}").body
+        except ApiError as e:
+            raise ctx.api_failure(e) from None
+        m = m if isinstance(m, dict) else {}
+        r = Result(status="not_deleted", exit=2, data={"model": m}, next=["delete", name, "--yes"])
+        r.error = {"code": "confirm_needed", "message": "Nothing was deleted: c2 delete needs --yes."}
+        r.add("error", "confirm_needed").add("message", r.error["message"])
+        r.add("would_delete", f"{name} ({s(m, 'status') or 'unknown status'}), its endpoint and its pending deploy, if any")
+        src = _repeatable(d(m, "source"))
+        if src:
+            r.add("redeploy", f"it can be deployed again from {src}")
+        return r
+    try:
+        ctx.call("DELETE", f"/models/{name}")
+    except ApiError as e:
+        if e.code == "model_not_found":
+            r = Result(status="not_found", data={"deleted": False}, next=["status"])
+            r.add("deleted", f"no: there is no model called {name} (already deleted, or another name)")
+            return r
+        raise ctx.api_failure(e) from None
+    r = Result(status="deleted", data={"deleted": True, "name": name}, next=["status"])
+    r.add("deleted", name)
+    return r
+
