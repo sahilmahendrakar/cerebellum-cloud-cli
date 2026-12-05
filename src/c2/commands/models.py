@@ -88,8 +88,11 @@ def outcome(ctx: Ctx, r: Result, m: Dict[str, Any], source: Optional[Source], *,
         for b in lst(err, "blockers")[:8]:
             if isinstance(b, dict):
                 r.add("blocker", f"{safe_code(s(b, 'code'), 'unknown')}: {s(b, 'message') or ''}", 300)
-        src = source.shown if source else None
-        step = ctx.step_for(api_next, code, ["deploy", src] if src else ["status", name])
+        again = deploy_cmd(source.shown, name) if source and not source.links else None
+        step = ctx.step_for(api_next, code, again or list(ctx.self_cmd) if source else ["status", name])
+        if step.kind == "person" and again and ctx.self_cmd[:1] != ["deploy"]:
+            # after the person acts (connects Hugging Face, adds credits), the deploy is what runs again, not `status`
+            step.cmd = again
         _apply(r, step)
         if step.kind != "person":
             r.exit = FAILED

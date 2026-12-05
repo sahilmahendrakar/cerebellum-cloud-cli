@@ -58,6 +58,18 @@ class Deploy(Signed):
         self.assertEqual(r.field("link"), f"{SITE}/cloud/auth/hf/link/?next=%2Fcloud%2Fdevice%2F")
         self.assertEqual(r.next, "c2 deploy acme/private-9b")
 
+    def test_private_repo_seen_through_status_names_the_deploy(self) -> None:
+        # after the person connects Hugging Face, the deploy runs again: status alone would only show the failure
+        self.stub.hf_linked = False
+        self.run_c2("deploy", "acme/private-9b")
+        for args in (("status", "private-9b"), ("status", "private-9b", "--wait")):
+            r = self.run_c2(*args)
+            self.assertEqual(r.code, 3, r.out)
+            self.assertContract(r)
+            self.assertEqual(r.field("error"), "repo_not_found")
+            self.assertEqual(r.field("link"), f"{SITE}/cloud/auth/hf/link/?next=%2Fcloud%2Fdevice%2F")
+            self.assertEqual(r.next, "c2 deploy acme/private-9b")
+
     def test_failed_deploy_retries_with_the_same_command(self) -> None:
         r = self.run_c2("deploy", "acme/flaky-9b", "--wait")
         self.assertEqual(r.code, 1, r.out)
