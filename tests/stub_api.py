@@ -115,6 +115,7 @@ class Stub:
         self.approve_after_polls: Optional[int] = None
         self.stall_hold_s = 0.0
         self.revision = 0
+        self.base_url = BASE_URL
         self.server: Optional[ThreadingHTTPServer] = None
 
     # ---------------------------------------------------------------------------------------------- setup
@@ -244,7 +245,7 @@ class Stub:
             "warnings": list(m.warnings), "hints": [],
             "context_length": 262144 if m.status == "ready" else None,
             "features": ["tool_calling", "thinking"] if m.status == "ready" else [],
-            "awake": m.awake, "base_url": BASE_URL, "source": m.source,
+            "awake": m.awake, "base_url": self.base_url, "source": m.source,
             "created_at": m.created_at, "ready_at": m.ready_at,
             "error": m.error if m.status == "failed" else None,
             "next": nxt,

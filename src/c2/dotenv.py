@@ -17,6 +17,9 @@ import tempfile
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
+# What c2 will write as a value: no space, quote, '#', '$', backslash or control character, so a value can't
+# end its line, start another variable, or be expanded by a dotenv loader.
+VALUE_RE = re.compile(r"^[A-Za-z0-9._~:/?&=%+@,-]{1,2048}$")
 LINE_RE = re.compile(r"^(?P<lead>[ \t]*)(?P<export>export[ \t]+)?(?P<name>[A-Za-z_][A-Za-z0-9_]*)[ \t]*=(?P<value>.*)$")
 
 
@@ -52,6 +55,9 @@ class Dotenv:
         return found
 
     def render(self, values: Dict[str, str]) -> str:
+        for k, v in values.items():
+            if not VALUE_RE.match(v):
+                raise DotenvError("bad_response", f"The value for {k} holds characters c2 won't write into a dotenv file.")
         lines = self.text.splitlines(keepends=True)
         done = set()
         out: List[str] = []

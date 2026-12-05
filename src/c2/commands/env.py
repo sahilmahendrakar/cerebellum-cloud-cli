@@ -3,16 +3,27 @@
 from __future__ import annotations
 
 import os
+from urllib.parse import urlsplit
 from typing import Any, Dict, List, Optional
 
 from c2 import dotenv, fmt
 from c2.context import Ctx
 from c2.fmt import lst, s
+from c2.auth import TOKEN_RE
+from c2.config import is_local
 from c2.http import ApiError
 from c2.output import Raw, Result, fail
 from c2.text import add_secret, clean
 
 KEY_VAR, URL_VAR, MODEL_VAR = "CEREBELLUM_API_KEY", "CEREBELLUM_BASE_URL", "CEREBELLUM_MODEL"
+
+
+def _safe_url(url: str) -> bool:
+    """https anywhere, http only to this machine: the app will send the key to this URL."""
+    parts = urlsplit(url)
+    if parts.username or parts.password or not parts.hostname:
+        return False
+    return parts.scheme == "https" or (parts.scheme == "http" and is_local(parts.hostname))
 
 
 def _load(path: str) -> dotenv.Dotenv:
@@ -41,7 +52,7 @@ def _new_key(ctx: Ctx, name: str) -> Dict[str, Any]:
         raise ctx.api_failure(e) from None
     body = body if isinstance(body, dict) else {}
     key = body.get("key")
-    if not isinstance(key, str) or not key:
+    if not isinstance(key, str) or not TOKEN_RE.match(key):
         raise fail("bad_response", "The API made a key but its answer held no secret.", next=["keys", "list"])
     add_secret(key)
     return body
@@ -79,6 +90,10 @@ def env(ctx: Ctx, name: str, path: Optional[str], new_key: bool) -> Result:
 
     f, g = _safe_target(ctx, path, ["env", name, "--write", ".env.local"])
     values = {URL_VAR: base_url, MODEL_VAR: model}
+    for k, v in values.items():
+        if not dotenv.VALUE_RE.match(v) or (k == URL_VAR and not _safe_url(v)):
+            raise fail("bad_response", f"The API's value for {k} isn't safe to write into a dotenv file.",
+                       next=["status", name])
     existing = f.get(KEY_VAR)
     made = None
     if existing and not new_key:
