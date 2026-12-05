@@ -1,0 +1,54 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "c2"
+dynamic = ["version"]
+description = "Deploy fine-tuned models on Cerebellum Cloud and call them with any OpenAI SDK."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [{ name = "Cerebellum Labs, Inc.", email = "founders@cerebellumlabs.ai" }]
+keywords = ["llm", "inference", "fine-tuning", "deploy", "cli", "openai", "agents"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Typing :: Typed",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://www.cerebellumlabs.ai/cloud/"
+Documentation = "https://www.cerebellumlabs.ai/cloud/docs/"
+Source = "https://github.com/cerebellumlabs/c2"
+
+[project.scripts]
+c2 = "c2.cli:main"
+
+[tool.hatch.version]
+path = "src/c2/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/c2"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/c2", "tests", "README.md", "LICENSE", "SECURITY.md", "CHANGELOG.md"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py39"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "BLE", "RUF"]
+ignore = ["S101", "S603", "S607", "S310", "S311", "RUF001", "RUF002", "RUF003", "UP006", "UP007", "UP035", "UP045", "B904"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S105", "S106", "S108", "BLE001", "B011"]
