@@ -153,11 +153,22 @@ def _get(ctx: Ctx, name: str, hold: int, deadline: float, started: float) -> Opt
             time.sleep(pause)
 
 
+def _mark(m: Dict[str, Any]) -> Tuple[Optional[str], Optional[float], Optional[str]]:
+    st = d(m, "step")
+    return s(m, "status"), n(st, "n"), s(st, "key")
+
+
 def follow(ctx: Ctx, name: str, m: Optional[Dict[str, Any]], minutes: float) -> Tuple[Dict[str, Any], str]:
-    """Long-polls GET /v1/models/{name}?wait=50 until the model stops moving. Returns (model, how)."""
+    """Long-polls GET /v1/models/{name}?wait=50 until the model stops moving. Returns (model, how).
+
+    A wait the API answers early with nothing changed (it holds at most five long polls per account, and answers
+    at once without a free slot) is followed by a pause before the next poll: 3 s, growing to 10 s, back to 3 s
+    after a change. So a wait never turns into a busy loop.
+    """
     deadline = time.monotonic() + minutes * 60
     started = time.monotonic()
     seen = set()
+    pause = 0.0
 
     def report(obj: Dict[str, Any]) -> None:
         st = d(obj, "step")
@@ -178,11 +189,18 @@ def follow(ctx: Ctx, name: str, m: Optional[Dict[str, Any]], minutes: float) -> 
             if left < 2:
                 return m, "timeout"
             hold = max(1, min(50, int(left) - 1))
+            asked = time.monotonic()
             got = _get(ctx, name, hold, deadline, started)
             if got is None:
                 return m, "timeout"
+            changed = _mark(got) != _mark(m)
             m = got
             report(m)
+            if changed:
+                pause = 0.0
+            elif time.monotonic() - asked < hold - 1 and s(m, "status") in MOVING:
+                pause = min(10.0, pause * 1.5) if pause else 3.0
+                time.sleep(max(0.0, min(pause, deadline - time.monotonic() - 1)))
     except KeyboardInterrupt:
         if m is None:
             raise

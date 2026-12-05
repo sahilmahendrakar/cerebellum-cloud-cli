@@ -38,6 +38,31 @@ class Wait(CliTest):
         self.assertContract(r, json_mode=True)
         self.assertEqual(r.json["status"], "importing")
 
+    def test_wait_never_spins_when_the_api_answers_at_once(self) -> None:
+        # a wait that comes back early with no change (no free long-poll slot, or a stalled model): c2 sleeps between
+        # polls (3 s, backing off to 10 s) instead of asking again at once
+        self.stub.stall_hold_s = 0
+        self.c2("deploy", "acme/stall-9b", C2_API_KEY=self.key)
+        before = len(self.stub.seen("GET", "/v1/models/stall-9b"))
+        t0 = time.time()
+        r = self.c2("status", "stall-9b", "--wait", "--timeout", "0.5", C2_API_KEY=self.key)
+        took = time.time() - t0
+        polls = len(self.stub.seen("GET", "/v1/models/stall-9b")) - before
+        self.assertEqual(r.code, 4, r.out + r.err)
+        self.assertContract(r)
+        self.assertGreaterEqual(took, 25)
+        self.assertLessEqual(polls, 10, f"{polls} polls in a 30 s wait")
+        self.assertGreaterEqual(polls, 3)
+        self.assertNotIn("rate_limit_exceeded", r.out + r.err)
+
+    def test_no_free_wait_slot_is_not_a_busy_loop(self) -> None:
+        self.stub.max_waits = 0  # every ?wait= answers at once with the current state
+        self.c2("deploy", "acme/receipts-9b", C2_API_KEY=self.key)
+        before = len(self.stub.seen("GET", "/v1/models/receipts-9b"))
+        r = self.c2("status", "receipts-9b", "--wait", "--timeout", "0.2", C2_API_KEY=self.key)
+        self.assertEqual(r.code, 4, r.out + r.err)
+        self.assertLessEqual(len(self.stub.seen("GET", "/v1/models/receipts-9b")) - before, 6)
+
     def test_deploy_wait_timeout(self) -> None:
         self.stub.stall_hold_s = 1
         r = self.c2("deploy", "acme/stall-9b", "--wait", "--timeout", "0.05", C2_API_KEY=self.key)
