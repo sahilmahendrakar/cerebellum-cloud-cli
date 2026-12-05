@@ -335,6 +335,23 @@ class Invoke(Signed):
         self.assertRegex(r.field("cut") or "", r"^\d+ more characters not shown$")
         self.assertLessEqual(len(r.lines), 30)
 
+    def test_management_api_off_still_calls_the_model(self) -> None:
+        # the API: "The management API is switched off for now. Calling models still works." Reading the model (for
+        # its price) is a management call then, so invoke goes ahead without it
+        self.stub.fault("/v1/models/receipts-9b", method="GET", status=503, code="management_api_off", retry_after_s=300,
+                        message="The management API is switched off for now. Calling models still works. Try again later.",
+                        next={"person": {"link": "https://www.cerebellumlabs.ai/cloud/", "ask": "Use the Cerebellum Cloud console while the API is off."}})
+        r = self.run_c2("invoke", "receipts-9b", "hi")
+        self.assertEqual(r.code, 0, r.out)
+        self.assertContract(r)
+        self.assertEqual(r.field("answer"), "Hello! How can I help?")
+        self.assertNotIn("cost:", r.field("tokens") or "")
+        # any other refusal of the read still stops the command
+        self.stub.fault("/v1/models/receipts-9b", method="GET", status=404, code="model_not_found", message="No model or deploy with this name.")
+        r = self.run_c2("invoke", "receipts-9b", "hi")
+        self.assertEqual(r.code, 1, r.out)
+        self.assertEqual(r.field("error"), "model_not_found")
+
     def test_prompt_from_stdin_and_options(self) -> None:
         r = self.run_c2("invoke", "receipts-9b", "-", "--system", "Be brief.", "--max-tokens", "16", stdin="What is 2+2?")
         self.assertEqual(r.code, 0)

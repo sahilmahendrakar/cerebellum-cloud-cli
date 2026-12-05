@@ -195,8 +195,7 @@ class DeviceFlow(CliTest):
                     self.assertEqual(r.json["next"]["person"]["link"], "https://www.cerebellumlabs.ai/cloud/keys/")
                     continue
                 self.assertEqual(r.field("error"), "management_api_off")
-                self.assertIn("Sign-in by link is off on this server for now.", r.field("hint") or "")
-                self.assertIn("C2_API_KEY", r.field("hint") or "")
+                self.assertEqual(r.field("hint"), "Sign-in by link is off. A management key in C2_API_KEY works without it (c2 guide auth).")
                 self.assertEqual(r.field("link"), "https://www.cerebellumlabs.ai/cloud/keys/")
                 self.assertEqual(r.next, "c2 deploy acme/receipts-9b")
         self.assertFalse(os.path.exists(os.path.join(self.cfg, "pending.json")))

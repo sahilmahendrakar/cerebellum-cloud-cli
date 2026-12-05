@@ -90,7 +90,8 @@ def _int(o: Dict[str, Any], k: str) -> str:
 
 
 def _usage_text(t: Dict[str, Any]) -> str:
-    return f"{_int(t, 'requests')} requests, {_int(t, 'input_tokens')} in, {_int(t, 'output_tokens')} out, {fmt.usd(n(t, 'spend_usd'))}"
+    noun = "request" if n(t, "requests") == 1 else "requests"
+    return f"{_int(t, 'requests')} {noun}, {_int(t, 'input_tokens')} in, {_int(t, 'output_tokens')} out, {fmt.usd(n(t, 'spend_usd'))}"
 
 
 def logs(ctx: Ctx, model: str, errors: bool, limit: int) -> Result:

@@ -209,6 +209,15 @@ class Text(unittest.TestCase):
 
 
 
+class Usage(unittest.TestCase):
+    def test_one_request_is_singular(self) -> None:
+        from c2.commands.account import _usage_text
+
+        self.assertEqual(_usage_text({"requests": 1, "input_tokens": 4, "output_tokens": 5, "spend_usd": 0.000014}),
+                         "1 request, 4 in, 5 out, $0.000014")
+        self.assertTrue(_usage_text({"requests": 0}).startswith("0 requests, "))
+
+
 class Agents(unittest.TestCase):
     def test_detection(self) -> None:
         cases = {

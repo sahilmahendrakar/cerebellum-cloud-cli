@@ -37,8 +37,7 @@ if TYPE_CHECKING:
 ASK = "Open the link and press Approve. If the page asks for a code, it is {code}. New here? Sign up on the same page."
 ASK_NO_CODE = "Open the link and press Approve. New here? Sign up on the same page."
 USER_CODE_RE = re.compile(r"^[A-Z]{4}-[A-Z]{4}$")
-OFF_HINT = ("Sign-in by link is off on this server for now. A management key works without it: a person creates one on the "
-            "Keys page and sets it as C2_API_KEY in this environment (never pasted into chat).")
+OFF_HINT = "Sign-in by link is off. A management key in C2_API_KEY works without it (c2 guide auth)."
 DENIED_ASK = "The sign-in was denied in the browser. Ask the person whether to try again."
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{8,512}$")
 SIGN_IN_CODES = ("invalid_api_key", "not_signed_in")

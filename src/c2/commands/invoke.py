@@ -18,7 +18,11 @@ def invoke(ctx: Ctx, name: str, prompt: str, system: Optional[str], max_tokens: 
     try:
         m = ctx.call("GET", f"/models/{name}", timeout=15).body
     except ApiError as e:
-        raise ctx.api_failure(e) from None
+        # the model's price and whether it is awake only word the result: while the management API is off, calling
+        # models still works (the API says so), so the request goes ahead without them
+        if e.code != "management_api_off":
+            raise ctx.api_failure(e) from None
+        m = None
     m = m if isinstance(m, dict) else {}
     messages: List[Dict[str, str]] = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
     body = {"model": name, "messages": messages, "max_tokens": max_tokens, "stream": True, "stream_options": {"include_usage": True}}
