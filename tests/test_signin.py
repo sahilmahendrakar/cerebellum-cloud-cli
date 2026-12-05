@@ -7,6 +7,7 @@ import os
 import select
 import subprocess
 import sys
+import threading
 import time
 import unittest
 
@@ -251,18 +252,16 @@ class EnvironmentKey(CliTest):
 
 
 @unittest.skipIf(sys.platform == "win32", "pty is POSIX only")
+@unittest.skipIf(sys.platform == "win32", "a pty is POSIX only")
 class TerminalSignIn(CliTest):
-    def test_person_at_a_terminal_waits_and_carries_on(self) -> None:
+    def in_pty(self, *args: str, env: dict, timeout: float = 90) -> tuple:
         import pty
 
-        self.stub.approve_after_polls = 2
-        env = self.env(CLAUDECODE=None)  # a person, no agent
-        env.pop("CLAUDECODE", None)
         main, sub = pty.openpty()
-        p = subprocess.Popen([sys.executable, "-m", "c2", "whoami"], stdin=sub, stdout=sub, stderr=sub, env=env, cwd=self.work)
+        p = subprocess.Popen([sys.executable, "-m", "c2", *args], stdin=sub, stdout=sub, stderr=sub, env=env, cwd=self.work)
         os.close(sub)
         out = b""
-        deadline = time.time() + 60
+        deadline = time.time() + timeout
         while time.time() < deadline:
             ready, _, _ = select.select([main], [], [], 0.5)
             if ready:
@@ -277,8 +276,17 @@ class TerminalSignIn(CliTest):
                 break
         p.wait(10)
         os.close(main)
-        text = out.decode("utf-8", "replace").replace("\r\n", "\n")
-        self.assertEqual(p.returncode, 0, text)
+        return p.returncode, out.decode("utf-8", "replace").replace("\r\n", "\n")
+
+    def person_env(self, **extra: str) -> dict:
+        env = self.env(**extra)
+        env.pop("CLAUDECODE", None)  # a person, no agent
+        return env
+
+    def test_person_at_a_terminal_waits_and_carries_on(self) -> None:
+        self.stub.approve_after_polls = 2
+        code, text = self.in_pty("whoami", env=self.person_env())
+        self.assertEqual(code, 0, text)
         self.assertIn("Sign in to Cerebellum Cloud: open this link and press Approve.", text)
         self.assertIn("https://www.cerebellumlabs.ai/cloud/device/?code=", text)
         self.assertIn("account: ada@example.com", text)
@@ -286,3 +294,16 @@ class TerminalSignIn(CliTest):
         self.assertTrue(text.rstrip().splitlines()[-1].startswith("next: "))
         for secret in list(self.stub.keys) + list(self.stub.devices):
             self.assertNotIn(secret, text)
+
+    def test_approval_after_the_command_budget_still_signs_in(self) -> None:
+        # the clock is shortened: a 4 s command budget stands for the real 50 s, approval at ~7 s for one at ~60 s
+        self.stub.device_interval = 1
+        timer = threading.Timer(7.0, self.stub.approve)
+        timer.start()
+        self.addCleanup(timer.cancel)
+        t0 = time.time()
+        code, text = self.in_pty("whoami", env=self.person_env(_C2_BUDGET_S="4"))
+        self.assertEqual(code, 0, text)
+        self.assertGreaterEqual(time.time() - t0, 7)
+        self.assertIn("account: ada@example.com", text)  # the command ran after the approval, on a fresh budget
+        self.assertNotIn("error:", text)

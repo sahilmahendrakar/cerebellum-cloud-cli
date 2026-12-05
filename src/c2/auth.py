@@ -247,13 +247,18 @@ def _poll_at_terminal(ctx: Ctx, p: Dict[str, Any]) -> str:
         pr.progress(f"  Code: {p['user_code']}")
     pr.progress(f"Waiting for the approval (the link expires in {minutes(p['expires_at'] - time.time())}; Ctrl-C to stop)...")
     interval = float(p["interval"])
+    # The person has until the link expires, however long that is next to the command's own budget; once they
+    # approve, the command starts with a fresh budget of its own.
+    ctx.fresh_budget(max(1.0, p["expires_at"] - time.time()) + 30)
     try:
         while time.time() < p["expires_at"]:
             time.sleep(interval)
             state, body, err = _collect(ctx, p)
             if state == "approved":
                 _drop_pending(ctx)
-                return save(ctx, body or {})
+                key = save(ctx, body or {})
+                ctx.fresh_budget()
+                return key
             if state == "slow_down":
                 interval = max(interval + 5, (err.retry_after if err and err.retry_after else 0))
             elif state == "gone":

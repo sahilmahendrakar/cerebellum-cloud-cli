@@ -32,6 +32,7 @@ class Ctx:
         if budget_s is None:
             override = self.env.get("_C2_BUDGET_S", "")  # tests only: a shorter budget
             budget_s = float(override) if override.replace(".", "", 1).isdigit() else BUDGET_S
+        self.budget_s = budget_s
         self.budget = Budget(budget_s)
         debug = printer.debug if self.env.get("C2_DEBUG", "") not in ("", "0", "false") else None
         self.client = Client(self.api, user_agent(self.agent), self.env, self.budget, debug=debug)
@@ -47,6 +48,11 @@ class Ctx:
         )
 
     # ---------------------------------------------------------------------------------------------- calls
+
+    def fresh_budget(self, seconds: Optional[float] = None) -> None:
+        """A new time budget for what follows (the command itself, after a person signed in at the terminal)."""
+        self.budget = Budget(self.budget_s if seconds is None else seconds)
+        self.client.budget = self.budget
 
     def key(self) -> Optional[str]:
         return auth.current_key(self)
