@@ -65,6 +65,17 @@ class Deploy(Signed):
         self.assertEqual(r.field("error"), "repo_not_found")
         self.assertEqual(r.field("link"), f"{SITE}/cloud/auth/hf/link/?next=%2Fcloud%2Fdevice%2F")
         self.assertEqual(r.next, "c2 deploy acme/private-9b")
+        # the repo exists, so nothing tells the agent to check its name
+        self.assertEqual(r.field("hint"), "The repo is private. Connect Hugging Face with an account that can read it, using the link, "
+                                          "then send the same request again.")
+        self.assertNotIn("repo name", r.out)
+
+    def test_a_repo_that_may_not_exist_says_to_check_the_name(self) -> None:
+        self.stub.hf_linked = False
+        r = self.run_c2("deploy", "acme/missing-9b")
+        self.assertEqual(r.code, 3, r.out)
+        self.assertEqual(r.field("error"), "repo_not_found")
+        self.assertTrue((r.field("hint") or "").startswith("Check the repo name."), r.out)
 
     def test_private_repo_seen_through_status_names_the_deploy(self) -> None:
         # after the person connects Hugging Face, the deploy runs again: status alone would only show the failure

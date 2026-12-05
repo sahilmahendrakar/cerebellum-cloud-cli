@@ -115,7 +115,8 @@ class Model:
         """The inspection is done: a blocker, a review, or the deploy starts (deploys.ts advanceDeploy)."""
         if self.plan == "missing" or (self.plan == "private" and not hf_linked):
             repo = self.source.get("repo")
-            blockers = [{"code": "private_no_access", "message": f"We couldn't find {repo} on Hugging Face."}]
+            blockers = ([{"code": "unreadable", "message": f"We couldn't find {repo} on Hugging Face."}] if self.plan == "missing" else
+                        [{"code": "private_no_access", "message": "This repo is private. Link Hugging Face with access to it, then try again."}])
             self.status, self.error = "failed", {"code": "repo_not_found", "message": blockers[0]["message"], "blockers": blockers}
             return
         self.known = True
@@ -325,7 +326,8 @@ class Stub:
                    {"person": {"link": f"{SITE}/cloud/models/{m.name}/", "ask": "This model is paused. Check its page in the console or contact us."}})
         elif status == "failed" and m.error:
             message = m.error["message"]
-            nxt = self.next_for_error(m.error["code"], name=m.name, again=again, step=m.error.get("step"))
+            nxt = self.next_for_error(m.error["code"], name=m.name, again=again, step=m.error.get("step"),
+                                      private=any(b.get("code") == "private_no_access" for b in m.error.get("blockers") or []))
         known = m.known and not (m.error or {}).get("code") == "repo_not_found"
         moving = status in ("importing", "deploying")
         obj = {
@@ -354,10 +356,18 @@ class Stub:
             obj["next"] = nxt
         return obj
 
-    def next_for_error(self, code: str, name: Optional[str] = None, again: Optional[str] = None, step: Optional[str] = None) -> Dict[str, Any]:
+    def next_for_error(self, code: str, name: Optional[str] = None, again: Optional[str] = None, step: Optional[str] = None,
+                       private: bool = False) -> Dict[str, Any]:
         """objects.ts nextForError."""
         retry = {"method": "POST", "path": "/v1/models", "body": {"source": again, "name": name}} if again and name else None
         resend = "Send the same request again." if again else "Send the request again with fresh download links."
+        if code == "repo_not_found" and private:  # the repo exists: only access is missing
+            ask = ("Connect a Hugging Face account that can read this private repo to Cerebellum Cloud." if self.hf_linked else
+                   "Connect your Hugging Face account to Cerebellum Cloud so we can read your private repos.")
+            who = " and the linked Hugging Face account can't read it" if self.hf_linked else ""
+            return {"person": {"link": HF_LINK, "ask": ask},
+                    "hint": f"The repo is private{who}. Connect Hugging Face with an account that can read it, using the link, then "
+                            f"{resend[0].lower() + resend[1:]}"}
         if code == "repo_not_found":
             if self.hf_linked:
                 return {"hint": "Check the repo name and revision. If the repo is private, make sure the linked Hugging Face account can read it."}
