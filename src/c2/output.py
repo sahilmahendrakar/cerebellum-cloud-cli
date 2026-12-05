@@ -13,7 +13,7 @@ import sys
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Union
 
-from c2.text import clean, clean_block, redact
+from c2.text import clean, clean_block, redact, strip_controls
 
 # Exit codes (README "Exit codes").
 OK, FAILED, USAGE, NEEDS_PERSON, NOT_FINISHED = 0, 1, 2, 3, 4
@@ -122,6 +122,10 @@ class Printer:
 
     def debug(self, message: str) -> None:
         self._write(self.err, "debug: " + clean(message, 400) + "\n")
+
+    def debug_lines(self, lines: Sequence[str]) -> None:
+        """Debug output kept whole: each line cleaned of control characters but not cut (still redacted)."""
+        self._write(self.err, "".join("debug: " + strip_controls(ln)[:20000] + "\n" for ln in lines))
 
     def emit(self, r: Result) -> int:
         nxt = self.command(r.next)

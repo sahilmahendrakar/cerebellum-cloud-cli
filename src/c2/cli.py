@@ -404,10 +404,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         result = fail("interrupted", "Stopped. Running the same command again is safe.", next=_again(args)).result
     except Exception as e:  # noqa: BLE001 (never a raw traceback: it could hold secrets)
         if env.get("C2_DEBUG", "") not in ("", "0", "false"):
-            printer.debug("".join(traceback.format_exception(type(e), e, e.__traceback__)).replace("\n", " | "))
+            _debug_trace(printer, e)
         result = fail("internal_error", f"c2 hit a bug ({type(e).__name__}). Please report it with C2_DEBUG=1 output.",
                       next=_again(args)).result
     return printer.emit(result)
+
+
+DEBUG_FRAMES = 12
+
+
+def _debug_trace(printer: Printer, e: BaseException) -> None:
+    """C2_DEBUG=1: the exception's type and whole message, and its last frames, each line in full (redacted on output)."""
+    printer.debug_lines([f"{type(e).__module__}.{type(e).__qualname__}: {e}"])
+    text = "".join(traceback.format_exception(type(e), e, e.__traceback__, limit=-DEBUG_FRAMES))
+    printer.debug_lines(text.rstrip("\n").split("\n"))
 
 
 def _again(args: argparse.Namespace) -> List[Any]:
