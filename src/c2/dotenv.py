@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 # What c2 will write as a value: no space, quote, '#', '$', backslash or control character, so a value can't
 # end its line, start another variable, or be expanded by a dotenv loader.
@@ -137,27 +137,66 @@ class GitState:
     ignored: bool
     tracked: bool
     git: bool = True
+    error: Optional[str] = None  # git couldn't answer for a file inside a repository: c2 writes no key there
+
+
+def inside_repo(directory: str) -> Optional[str]:
+    """The nearest folder at or above ``directory`` that holds a ``.git`` entry (a folder or a worktree's file)."""
+    d = os.path.abspath(directory)
+    while True:
+        if os.path.lexists(os.path.join(d, ".git")):
+            return d
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
 
 
 def git_state(path: str) -> GitState:
-    git = shutil.which("git")
-    if not git:
-        return GitState(repo=False, ignored=False, tracked=False, git=False)
+    """Asks git whether ``path`` is tracked and ignored.
+
+    "Not a repository" is told apart from git failing: when a ``.git`` entry exists here or in a parent folder and
+    git can't answer (not installed, dubious ownership, a corrupt repository, a timeout), ``error`` says why, and
+    the caller writes no key: a key must never land in a tracked file because git failed.
+    """
     directory = os.path.dirname(os.path.abspath(path))
     name = os.path.basename(path)
+    top = inside_repo(directory)
+    git = shutil.which("git")
+    if not git:
+        if top:
+            return GitState(repo=True, ignored=False, tracked=False, git=False,
+                            error=f"{top} is a git repository, but git isn't installed, so c2 can't check that {name} isn't tracked")
+        return GitState(repo=False, ignored=False, tracked=False, git=False)
 
-    def run(*args: str) -> int:
+    def run(*args: str) -> Tuple[int, str]:
         try:
-            return subprocess.run([git, *args], cwd=directory, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                  stdin=subprocess.DEVNULL, timeout=10).returncode
-        except (OSError, subprocess.SubprocessError):
-            return 128
+            p = subprocess.run([git, *args], cwd=directory, capture_output=True, stdin=subprocess.DEVNULL, timeout=10)
+        except subprocess.TimeoutExpired:
+            return -1, "git took too long to answer"
+        except (OSError, subprocess.SubprocessError) as e:
+            return -1, f"git couldn't run ({e.__class__.__name__})"
+        first = (p.stderr.decode("utf-8", "replace").strip().splitlines() or [""])[0]
+        return p.returncode, first or p.stdout.decode("utf-8", "replace").strip()
 
-    if run("rev-parse", "--is-inside-work-tree") != 0:
+    def failed(why: str) -> GitState:
+        cause = why[len("fatal: "):] if why.startswith("fatal: ") else why
+        return GitState(repo=True, ignored=False, tracked=False,
+                        error=f"git couldn't say whether {name} is tracked ({cause[:160] or 'no answer'})")
+
+    code, out = run("rev-parse", "--is-inside-work-tree")
+    if code != 0 or out != "true":
+        if top:
+            return failed(out)
         return GitState(repo=False, ignored=False, tracked=False)
-    tracked = run("ls-files", "--error-unmatch", "--", name) == 0
-    ignored = run("check-ignore", "-q", "--", name) == 0
-    return GitState(repo=True, ignored=ignored, tracked=tracked)
+    code, out = run("ls-files", "--error-unmatch", "--", name)
+    if code not in (0, 1):
+        return failed(out)
+    tracked = code == 0
+    code, out = run("check-ignore", "-q", "--", name)
+    if code not in (0, 1):
+        return failed(out)
+    return GitState(repo=True, ignored=code == 0, tracked=tracked)
 
 
 def gitignore_line(path: str, g: GitState) -> str:

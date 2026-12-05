@@ -39,6 +39,10 @@ def _load(path: str) -> dotenv.Dotenv:
 def _safe_target(ctx: Ctx, path: str, other: List[Any]) -> tuple[dotenv.Dotenv, dotenv.GitState]:
     f = _load(path)
     g = dotenv.git_state(path)
+    if g.error:
+        raise fail("file_error", f"{g.error}. No key was made.",
+                   hint="Fix git for this folder (git status shows the problem), then run the same command again.",
+                   next=list(ctx.self_cmd))
     if g.tracked:
         raise fail("file_tracked", f"{path} is tracked by git, so a key written there could be committed.",
                    hint=f"Untrack it (git rm --cached {path}) and add it to .gitignore, or write to another file.",

@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from typing import Optional
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
@@ -143,6 +144,59 @@ class EnvWithGit(CliTest):
         with open(os.path.join(self.work, ".env")) as f:
             self.assertEqual(f.read(), "A=1\n")
         self.assertContract(r)
+
+    def assertRefusedWhenGitCantAnswer(self, env: Optional[dict] = None) -> None:
+        keys_before = len(self.stub.keys)
+        for cmd in (["env", "receipts-9b", "--write", ".env"], ["keys", "create", "app", "--write", ".env"]):
+            with self.subTest(cmd=cmd):
+                r = self.c2(*cmd, env=env)
+                self.assertEqual(r.code, 1, r.out + r.err)
+                self.assertContract(r)
+                self.assertEqual(r.field("error"), "file_error")
+                self.assertIn("No key was made.", r.field("message") or "")
+                self.assertEqual(len(self.stub.keys), keys_before)
+                self.assertEqual(self.stub.seen("POST", "/v1/keys"), [])
+                with open(os.path.join(self.work, ".env")) as f:
+                    self.assertEqual(f.read(), "A=1\n")
+
+    def tracked_env(self) -> None:
+        self.git("init", "-q")
+        with open(os.path.join(self.work, ".env"), "w") as f:
+            f.write("A=1\n")
+        self.git("add", ".env")
+        self.git("commit", "-q", "-m", "x")
+
+    def test_a_repo_git_cant_read_is_refused(self) -> None:
+        # git answers "not a git repository" for a broken .git; that must not count as "outside a repository"
+        os.makedirs(os.path.join(self.work, ".git"))
+        with open(os.path.join(self.work, ".env"), "w") as f:
+            f.write("A=1\n")
+        self.assertRefusedWhenGitCantAnswer()
+
+    def test_a_corrupt_index_is_refused(self) -> None:
+        self.tracked_env()
+        with open(os.path.join(self.work, ".git", "index"), "wb") as f:
+            f.write(b"DIRC garbage")
+        self.assertRefusedWhenGitCantAnswer()
+
+    def test_a_repo_without_git_installed_is_refused(self) -> None:
+        self.tracked_env()
+        empty = os.path.join(self.tmp, "nogit")
+        os.makedirs(empty)
+        env = self.env(C2_API_KEY=self.key)
+        env["PATH"] = empty  # python is run by its full path; git can't be found
+        self.assertRefusedWhenGitCantAnswer(env=env)
+
+    @unittest.skipUnless(hasattr(os, "geteuid") and os.geteuid() == 0, "needs root to give the repository to another user")
+    def test_a_repo_with_dubious_ownership_is_refused(self) -> None:
+        self.tracked_env()
+        import pwd
+        nobody = pwd.getpwnam("nobody").pw_uid
+        for root, dirs, files in os.walk(self.work):
+            for n in [*dirs, *files]:
+                os.lchown(os.path.join(root, n), nobody, -1)
+        os.lchown(self.work, nobody, -1)
+        self.assertRefusedWhenGitCantAnswer()
 
     def test_a_hostile_base_url_is_not_written(self) -> None:
         self.stub.base_url = "https://api.example.com/v1\nEVIL=1"
