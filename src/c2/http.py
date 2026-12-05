@@ -14,14 +14,15 @@ import os
 import socket
 import ssl
 import time
-import uuid
 import urllib.error
 import urllib.request
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterator, Optional
 from urllib.parse import urlencode, urlsplit
 
 from c2.config import is_local, origin
+from c2.text import safe_code
 
 TRIES = 3
 
@@ -54,7 +55,7 @@ class ApiError(Exception):
     def __init__(self, status: int, error: Dict[str, Any], request_id: Optional[str] = None):
         self.status = status
         self.error = error if isinstance(error, dict) else {}
-        self.code = str(self.error.get("code") or _code_for(status))
+        self.code = safe_code(self.error.get("code") or _code_for(status))
         self.message = str(self.error.get("message") or f"The API answered HTTP {status}.")
         self.request_id = self.error.get("request_id") or request_id
         ra = self.error.get("retry_after_s")
@@ -255,7 +256,8 @@ def _net_error(e: BaseException) -> NetError:
     reason: Any = getattr(e, "reason", e)
     if isinstance(reason, ssl.SSLCertVerificationError) or isinstance(e, ssl.SSLCertVerificationError):
         detail = getattr(reason, "verify_message", "") or "certificate verify failed"
-        return NetError("tls_error", f"TLS check failed ({detail}). Behind a proxy that re-signs TLS, set SSL_CERT_FILE to its CA bundle.", retryable=False)
+        why = f"TLS check failed ({detail}). Behind a proxy that re-signs TLS, set SSL_CERT_FILE to its CA bundle."
+        return NetError("tls_error", why, retryable=False)
     if isinstance(reason, ssl.SSLError):
         return NetError("tls_error", f"TLS failed ({reason.__class__.__name__}).", retryable=False)
     if isinstance(reason, (socket.timeout, TimeoutError)) or isinstance(e, (socket.timeout, TimeoutError)):

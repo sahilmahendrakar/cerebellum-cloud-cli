@@ -37,7 +37,7 @@ def add_secret(value: str | None) -> None:
 def redact(text: str) -> str:
     for s in sorted(_secrets, key=len, reverse=True):
         if s in text:
-            text = text.replace(s, "[redacted]")
+            text = text.replace(s, (s[:6] if KEY_RE.fullmatch(s) else "") + "[redacted]")
     text = KEY_RE.sub(lambda m: m.group(0)[:6] + "[redacted]", text)
     text = AUTH_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}[redacted]", text)
     return BEARER_RE.sub("Bearer [redacted]", text)
@@ -59,7 +59,7 @@ def clean(value: object, limit: int = 300) -> str:
     return text
 
 
-def clean_block(value: object, max_lines: int = 20, max_chars: int = 2000) -> "tuple[List[str], int]":
+def clean_block(value: object, max_lines: int = 20, max_chars: int = 2000) -> tuple[List[str], int]:
     """Outside text as lines to indent under a label. Returns the lines and how many characters were cut."""
     text = strip_controls(str(value or "").replace("\r\n", "\n").replace("\r", "\n")).strip("\n")
     cut = 0
@@ -71,6 +71,15 @@ def clean_block(value: object, max_lines: int = 20, max_chars: int = 2000) -> "t
         cut += sum(len(ln) + 1 for ln in lines[max_lines:])
         lines = lines[:max_lines]
     return lines, cut
+
+
+_CODE_RE = re.compile(r"[A-Za-z0-9_.-]{1,60}")
+
+
+def safe_code(value: object, fallback: str = "unknown_error") -> str:
+    """An error code from outside: its leading run of code characters, so it can't carry a second line or a command."""
+    m = _CODE_RE.match(str(value or "").strip())
+    return m.group(0) if m else fallback
 
 
 def one_of(values: Iterable[object], sep: str = ", ") -> str:

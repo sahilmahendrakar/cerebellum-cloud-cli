@@ -56,13 +56,13 @@ class Result:
     person: Optional[Dict[str, str]] = None  # {"ask": ..., "link": ...}
     error: Optional[Dict[str, Any]] = None  # {"code": ..., "message": ..., ...}
 
-    def add(self, label: str, value: object, limit: int = 300) -> "Result":
+    def add(self, label: str, value: object, limit: int = 300) -> Result:
         text = clean(value, limit)
         if text:
             self.lines.append(Line(label, text))
         return self
 
-    def add_raw(self, label: str, value: str) -> "Result":
+    def add_raw(self, label: str, value: str) -> Result:
         self.lines.append(Line(label, value, raw=True))
         return self
 
@@ -76,7 +76,7 @@ class Result:
         cells = [[clean(c, 60) for c in row] for row in rows]
         widths = [max(len(r[i]) for r in cells) for i in range(len(cells[0]))] if cells else []
         out = ["  ".join(c.ljust(widths[i]) for i, c in enumerate(r)).rstrip() for r in cells]
-        self.lines.append(Line(label, [""] + out))
+        self.lines.append(Line(label, ["", *out]))
 
 
 class Exit(Exception):

@@ -1,0 +1,163 @@
+"""Writing keys into an app's dotenv file without showing them, and asking git whether that file is safe.
+
+The file is edited in place: the lines for the variables c2 sets are replaced (every copy, keeping an
+``export`` prefix), missing ones are appended, and every other line stays byte for byte, line endings included.
+A new file is created 0600. Writes are atomic, a symlink is refused, and so is a file git tracks.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+from typing import Dict, List, Optional
+
+LINE_RE = re.compile(r"^(?P<lead>[ \t]*)(?P<export>export[ \t]+)?(?P<name>[A-Za-z_][A-Za-z0-9_]*)[ \t]*=(?P<value>.*)$")
+
+
+class DotenvError(Exception):
+    def __init__(self, code: str, message: str):
+        self.code = code
+        self.message = message
+        super().__init__(message)
+
+
+def _value(raw: str) -> str:
+    v = raw.strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+        return v[1:-1]
+    return re.split(r"[ \t]+#", v, maxsplit=1)[0].strip()
+
+
+@dataclass
+class Dotenv:
+    path: str
+    exists: bool
+    text: str
+    newline: str
+    mode: Optional[int]
+
+    def get(self, name: str) -> Optional[str]:
+        """The last non-empty value of ``name`` (None when absent or empty everywhere)."""
+        found = None
+        for line in self.text.splitlines():
+            m = LINE_RE.match(line)
+            if m and m.group("name") == name and _value(m.group("value")):
+                found = _value(m.group("value"))
+        return found
+
+    def render(self, values: Dict[str, str]) -> str:
+        lines = self.text.splitlines(keepends=True)
+        done = set()
+        out: List[str] = []
+        for line in lines:
+            body = line.rstrip("\r\n")
+            ending = line[len(body):]
+            m = LINE_RE.match(body)
+            if m and m.group("name") in values:
+                name = m.group("name")
+                out.append(f"{m.group('lead')}{m.group('export') or ''}{name}={values[name]}{ending}")
+                done.add(name)
+            else:
+                out.append(line)
+        missing = [k for k in values if k not in done]
+        if missing:
+            if out and not out[-1].endswith(("\n", "\r")):
+                out[-1] += self.newline
+            out.extend(f"{k}={values[k]}{self.newline}" for k in missing)
+        return "".join(out)
+
+
+def load(path: str) -> Dotenv:
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return Dotenv(path, False, "", "\n", None)
+    if stat.S_ISLNK(st.st_mode):
+        raise DotenvError("unsafe_file", f"{path} is a symlink. c2 writes keys only into a regular file; give the real path.")
+    if not stat.S_ISREG(st.st_mode):
+        raise DotenvError("unsafe_file", f"{path} isn't a regular file.")
+    with open(path, "rb") as f:
+        raw = f.read()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise DotenvError("unsafe_file", f"{path} isn't UTF-8 text, so c2 won't edit it.") from None
+    newline = "\r\n" if "\r\n" in text else "\n"
+    return Dotenv(path, True, text, newline, stat.S_IMODE(st.st_mode))
+
+
+def write(env: Dotenv, values: Dict[str, str], tighten: bool) -> bool:
+    """Writes the file atomically. Returns True when its mode was tightened to 0600."""
+    text = env.render(values)
+    directory = os.path.dirname(os.path.abspath(env.path)) or "."
+    if env.exists:
+        load(env.path)  # it is still a regular file, not a symlink planted since
+    fd, tmp = tempfile.mkstemp(prefix=".c2-", dir=directory)
+    tightened = False
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            if sys.platform != "win32":
+                mode = 0o600
+                if env.exists and env.mode is not None:
+                    mode = env.mode
+                    if tighten and mode & 0o077:
+                        mode, tightened = 0o600, True
+                os.fchmod(f.fileno(), mode)
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, env.path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+    return tightened
+
+
+# ------------------------------------------------------------------------------------------------ git
+
+
+@dataclass
+class GitState:
+    repo: bool
+    ignored: bool
+    tracked: bool
+    git: bool = True
+
+
+def git_state(path: str) -> GitState:
+    git = shutil.which("git")
+    if not git:
+        return GitState(repo=False, ignored=False, tracked=False, git=False)
+    directory = os.path.dirname(os.path.abspath(path))
+    name = os.path.basename(path)
+
+    def run(*args: str) -> int:
+        try:
+            return subprocess.run([git, *args], cwd=directory, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                  stdin=subprocess.DEVNULL, timeout=10).returncode
+        except (OSError, subprocess.SubprocessError):
+            return 128
+
+    if run("rev-parse", "--is-inside-work-tree") != 0:
+        return GitState(repo=False, ignored=False, tracked=False)
+    tracked = run("ls-files", "--error-unmatch", "--", name) == 0
+    ignored = run("check-ignore", "-q", "--", name) == 0
+    return GitState(repo=True, ignored=ignored, tracked=tracked)
+
+
+def gitignore_line(path: str, g: GitState) -> str:
+    shown = os.path.relpath(path) if not os.path.isabs(path) else path
+    if not g.git:
+        return f"unknown (git isn't installed); keep {shown} out of version control"
+    if not g.repo:
+        return "not in a git repository"
+    return f"{shown} is ignored" if g.ignored else f"{shown} is NOT ignored by git; add it to .gitignore before committing"
