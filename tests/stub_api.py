@@ -182,7 +182,8 @@ class Stub:
         self.idempotency: Dict[str, Dict[str, Any]] = {}
         self.revision = 0
         self.base_url = BASE_URL
-        self.name_prefix = ""  # the server's default-name rule, changed: c2 must not depend on a copy of it
+        self.name_prefix = ""
+        self.on_key_created: Optional[Any] = None  # a test's hook, run after POST /v1/keys made a key  # the server's default-name rule, changed: c2 must not depend on a copy of it
         self.server: Optional[ThreadingHTTPServer] = None
 
     # ---------------------------------------------------------------------------------------------- setup
@@ -629,6 +630,8 @@ class _Handler(BaseHTTPRequestHandler):
                                   {"call": {"method": "GET", "path": "/v1/keys"}, "hint": "Revoke a key you no longer use with DELETE /v1/keys/{id}, then try again."})
             secret = st.add_key("inference", name=name.strip())
             k = st.keys[secret]
+            if st.on_key_created:
+                st.on_key_created()
             return self.send_json(200, {"object": "key", "id": k["id"], "kind": "inference", "name": k["name"], "prefix": secret[:10],
                                         "last4": secret[-4:], "status": "active", "current": False, "created_at": T0, "last_used_at": None,
                                         "expires_at": None, "revoked_at": None, "requests_30d": 0,

@@ -98,6 +98,27 @@ def load(path: str) -> Dotenv:
     return Dotenv(path, True, text, newline, stat.S_IMODE(st.st_mode))
 
 
+def lock_path(path: str) -> str:
+    """The lock file next to ``path``, so two runs don't each make a key for it."""
+    directory = os.path.dirname(os.path.abspath(path))
+    return os.path.join(directory, f".{os.path.basename(path)}.c2-lock")
+
+
+def writable(path: str) -> None:
+    """Raises DotenvError unless ``path`` can be written as c2 writes it: a regular file or none (load checks that),
+    in an existing folder that takes a new file (the temp file that replaces it). Nothing is left behind."""
+    load(path)
+    directory = os.path.dirname(os.path.abspath(path))
+    if not os.path.isdir(directory):
+        raise DotenvError("file_error", f"The folder for {path} doesn't exist. Create it, or write to another file.")
+    try:
+        fd, tmp = tempfile.mkstemp(prefix=".c2-check-", dir=directory)
+    except OSError as e:
+        raise DotenvError("file_error", f"Can't write in the folder of {path} ({e.strerror or e}).") from None
+    os.close(fd)
+    os.remove(tmp)
+
+
 def write(env: Dotenv, values: Dict[str, str], tighten: bool) -> bool:
     """Writes the file atomically. Returns True when its mode was tightened to 0600."""
     text = env.render(values)

@@ -16,7 +16,7 @@ from c2.config import ConfigError
 from c2.context import Ctx, make_printer
 from c2.credentials import UnsafeDir
 from c2.http import ApiError, NetError
-from c2.nextstep import SLUG_RE
+from c2.nextstep import SLUG_RE, UUID_RE
 from c2.output import USAGE, Exit, Printer, Raw, Result, fail
 from c2.source import Source, SourceError
 from c2.source import parse as parse_source
@@ -24,7 +24,6 @@ from c2.text import clean
 
 TOPICS = ("deploy", "call", "errors", "auth")
 MAX_PROMPT_IN_NEXT = 200
-UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 
 class UsageError(Exception):

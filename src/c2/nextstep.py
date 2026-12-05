@@ -16,6 +16,7 @@ from c2.output import Cmd, Raw
 from c2.text import clean
 
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9._-]{0,61}[a-z0-9])?$")
+UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 
 def valid_name(value: object) -> Optional[str]:

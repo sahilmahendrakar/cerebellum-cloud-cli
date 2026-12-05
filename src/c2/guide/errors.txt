@@ -44,6 +44,8 @@ Network and the API
 Local files
   file_tracked         git tracks that file: untrack it or pick another file
   unsafe_file          the file is a symlink or not a regular text file
+  file_error           the file or its folder can't be written (no key made)
+  file_busy            another c2 run is writing that file: run it again
   credentials_unwritable  fix the config folder, or set C2_CONFIG_DIR
   unsafe_config_dir    the config folder is another user's or open to others:
                        chmod 700 it, or set C2_CONFIG_DIR to your own

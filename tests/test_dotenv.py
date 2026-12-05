@@ -217,6 +217,55 @@ class EnvWithGit(CliTest):
         self.assertEqual(r.field("gitignore"), ".env is NOT ignored by git; add it to .gitignore before committing")
         self.assertFalse(os.path.exists(marker), "git ran a command from the repository's config")
 
+    def test_a_missing_folder_is_found_before_a_key_is_made(self) -> None:
+        for cmd in (["env", "receipts-9b", "--write", "nodir/.env"], ["keys", "create", "app", "--write", "nodir/.env"]):
+            with self.subTest(cmd=cmd):
+                r = self.c2(*cmd)
+                self.assertEqual(r.code, 1, r.out)
+                self.assertContract(r)
+                self.assertEqual(r.field("error"), "file_error")
+                self.assertIn("No key was made.", r.field("message") or "")
+                self.assertEqual(self.stub.seen("POST", "/v1/keys"), [])
+                self.assertEqual(r.next, "c2 " + " ".join(cmd))
+
+    def test_parallel_runs_make_one_key(self) -> None:
+        self.stub.fault("/v1/keys", method="POST", sleep=1.0, times=6)
+        ps = [subprocess.Popen([sys.executable, "-m", "c2", "env", "receipts-9b", "--write", ".env"], cwd=self.work, env=self.env(),
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(4)]
+        outs = [p.communicate(timeout=120) for p in ps]
+        self.assertEqual([p.returncode for p in ps], [0, 0, 0, 0], outs)
+        self.assertEqual(len(self.stub.seen("POST", "/v1/keys")), 1, outs)
+        keys = [ln for o, _ in outs for ln in o.splitlines() if ln.startswith("key: ")]
+        self.assertEqual(sorted(keys)[-1], 'key: kept the existing key (--new-key makes a new one)')
+        self.assertEqual(sum(1 for k in keys if k.startswith('key: created')), 1)
+        with open(os.path.join(self.work, ".env")) as f:
+            self.assertEqual(f.read().count("CEREBELLUM_API_KEY="), 1)
+        self.assertFalse([n for n in os.listdir(self.work) if n.endswith(".c2-lock")])
+
+    @unittest.skipIf(sys.platform == "win32", "symlinks")
+    def test_a_key_that_cant_be_written_is_revoked_in_the_same_run(self) -> None:
+        target = os.path.join(self.work, ".env")
+        with open(target, "w") as f:
+            f.write("A=1\n")
+        elsewhere = os.path.join(self.tmp, "elsewhere.env")
+        open(elsewhere, "w").close()
+
+        def swap() -> None:  # the file turns into a symlink after the key exists
+            os.remove(target)
+            os.symlink(elsewhere, target)
+
+        self.stub.on_key_created = swap
+        r = self.c2("env", "receipts-9b", "--write", ".env")
+        self.assertEqual(r.code, 1, r.out)
+        self.assertContract(r)
+        self.assertEqual(r.field("error"), "file_error")
+        self.assertIn("The key was revoked, so nothing is left behind.", r.field("message") or "")
+        self.assertEqual(r.next, "c2 env receipts-9b --write .env")
+        made = [k for k in self.stub.keys.values() if k["kind"] == "inference"]
+        self.assertEqual(len(made), 1)
+        self.assertTrue(made[0]["revoked"])
+        self.assertEqual(os.path.getsize(elsewhere), 0)
+
     def test_a_hostile_base_url_is_not_written(self) -> None:
         self.stub.base_url = "https://api.example.com/v1\nEVIL=1"
         keys_before = len(self.stub.keys)
