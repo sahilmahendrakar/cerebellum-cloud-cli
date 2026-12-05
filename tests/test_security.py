@@ -31,7 +31,7 @@ class NoKeyOnScreen(CliTest):
                     r = self.c2(*args, *(["--json"] if json_mode else []), C2_DEBUG="1")
                     self.assertNoSecrets(r)
                     self.assertContract(r, json_mode=json_mode)
-                    if not json_mode:
+                    if not json_mode and args != ["delete", "receipts-9b"]:  # that one is a usage error: no call to log
                         self.assertIn("debug: ", r.err)
                         self.assertNotIn("authorization", r.err.lower())
             self.signed_in()

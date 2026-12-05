@@ -8,7 +8,7 @@ import re
 import sys
 import traceback
 from importlib import resources
-from typing import Any, List, NoReturn, Optional, Sequence
+from typing import Any, List, NoReturn, Optional, Sequence, Tuple
 
 from c2 import __version__
 from c2 import help as helptext
@@ -17,7 +17,7 @@ from c2.context import Ctx, make_printer
 from c2.credentials import UnsafeDir
 from c2.http import ApiError, NetError
 from c2.nextstep import SLUG_RE, UUID_RE
-from c2.output import USAGE, Exit, Printer, Raw, Result, fail
+from c2.output import USAGE, Exit, Printer, Result, fail
 from c2.source import Source, SourceError
 from c2.source import parse as parse_source
 from c2.text import clean
@@ -153,11 +153,21 @@ def _source(args: argparse.Namespace, command: str) -> Source:
         raise UsageError(command, str(e)) from None
 
 
-def self_cmd(command: str, args: argparse.Namespace, src: Optional[Source]) -> List[Any]:
-    """The command as the user ran it, rebuilt from what was parsed (signed links stay out)."""
+AGAIN = "Run the same command again."
+
+
+def self_cmd(command: str, args: argparse.Namespace, src: Optional[Source]) -> Tuple[List[Any], bool]:
+    """The command as the user ran it, rebuilt from what was parsed, and whether it can be printed as is.
+
+    It can't when it holds signed download links, a prompt that is long, many lines or read from stdin, or a
+    system message like that: those are never echoed. Then the command returned is a safe one to run instead
+    (``c2 status MODEL``), and the caller says "Run the same command again." in words.
+    """
     out: List[Any] = [command]
     if command in ("deploy", "inspect") and src is not None:
-        out += [Raw(src.shown)] if src.links else [src.shown]
+        if src.links:
+            return (["status", args.name] if command == "deploy" and args.name else ["status"]), False
+        out += [src.shown]
         if command == "deploy":
             out += ["--name", args.name] if args.name else []
             out += ["--wait"] if args.wait else []
@@ -168,9 +178,10 @@ def self_cmd(command: str, args: argparse.Namespace, src: Optional[Source]) -> L
         out += ["--wait"] if args.wait else []
         out += ["--timeout", _fmt_min(args.timeout)] if args.timeout else []
     elif command == "invoke":
-        prompt = args.prompt or ""
-        out += [args.model, prompt if len(prompt) <= MAX_PROMPT_IN_NEXT and "\n" not in prompt else Raw('"<the same prompt>"')]
-        out += ["--system", Raw('"<the same system message>"')] if args.system else []
+        if not (_echoable(args.prompt) and (args.system is None or _echoable(args.system))) or getattr(args, "prompt_from_stdin", False):
+            return ["status", args.model], False
+        out += [args.model, args.prompt]
+        out += ["--system", args.system] if args.system is not None else []
         out += ["--max-tokens", str(args.max_tokens)] if args.max_tokens != 256 else []
     elif command == "env":
         out += [args.model] + (["--write", args.write] if args.write else []) + (["--new-key"] if args.new_key else [])
@@ -186,7 +197,11 @@ def self_cmd(command: str, args: argparse.Namespace, src: Optional[Source]) -> L
         out += [x for x in (args.action, args.arg) if x] + (["--write", args.write] if args.write else [])
     elif command == "billing":
         out += [x for x in (args.action, args.amount) if x]
-    return out
+    return out, True
+
+
+def _echoable(text: Optional[str]) -> bool:
+    return text is not None and len(text) <= MAX_PROMPT_IN_NEXT and "\n" not in text and "\r" not in text
 
 
 def _fmt_min(x: float) -> str:
@@ -241,6 +256,7 @@ def run(ctx_args: argparse.Namespace, env: Any, printer: Printer) -> Result:
             raise UsageError(command, 'PROMPT is required (use - to read it from stdin).')
         if a.prompt == "-":
             a.prompt = sys.stdin.read()
+            a.prompt_from_stdin = True
         if not a.prompt.strip():
             raise UsageError(command, "PROMPT is empty.")
     if command == "link" and (a.target or "").lower() not in ("huggingface", "hf"):
@@ -263,17 +279,33 @@ def run(ctx_args: argparse.Namespace, env: Any, printer: Printer) -> Result:
     wait = bool(getattr(a, "wait", False))
     minutes = getattr(a, "timeout", None) or 15.0
     budget = minutes * 60 + 60 if wait else None
-    ctx = Ctx(env, printer, self_cmd(command, a, src), budget_s=budget,
-              source=src.shown if src else None, model=getattr(a, "model", None))
+    again, echoable = self_cmd(command, a, src)
+    ctx = Ctx(env, printer, again, budget_s=budget, source=src.shown if src and not src.links else None,
+              model=getattr(a, "model", None) or (getattr(a, "name", None) if command == "deploy" else None))
 
     try:
-        return _dispatch(ctx, command, a, src, minutes, amount)
-    except ApiError as e:
-        raise ctx.api_failure(e) from None
-    except NetError as e:
-        raise ctx.net_failure(e) from None
-    except KeyboardInterrupt:
-        raise fail("interrupted", "Stopped. Running the same command again is safe.", next=list(ctx.self_cmd)) from None
+        try:
+            result = _dispatch(ctx, command, a, src, minutes, amount)
+        except ApiError as e:
+            raise ctx.api_failure(e) from None
+        except NetError as e:
+            raise ctx.net_failure(e) from None
+        except KeyboardInterrupt:
+            raise fail("interrupted", "Stopped. Running the same command again is safe.", next=list(ctx.self_cmd)) from None
+    except Exit as e:
+        if not echoable:
+            _say_again(e.result, ctx.self_cmd)
+        raise
+    if not echoable:
+        _say_again(result, ctx.self_cmd)
+    return result
+
+
+def _say_again(r: Result, safe: List[Any]) -> None:
+    """The command holds signed links or a long prompt, so next: is a safe stand-in: say in words to run it again."""
+    if r.next is not None and list(r.next) == list(safe) and r.exit != 0:
+        r.add("again", f"{AGAIN} (It isn't printed here: it holds signed links or a long prompt.)")
+        r.data["again"] = AGAIN
 
 
 def _dispatch(ctx: Ctx, command: str, a: argparse.Namespace, src: Optional[Source], minutes: float, amount: int) -> Result:
@@ -430,6 +462,6 @@ def _debug_trace(printer: Printer, e: BaseException) -> None:
 
 def _again(args: argparse.Namespace) -> List[Any]:
     try:
-        return self_cmd(args.command, args, None) if args.command not in ("deploy", "inspect") else ["guide", "errors"]
+        return self_cmd(args.command, args, None)[0] if args.command not in ("deploy", "inspect") else ["guide", "errors"]
     except Exception:  # noqa: BLE001
         return ["guide"]

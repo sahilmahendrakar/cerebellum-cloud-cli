@@ -77,8 +77,8 @@ class Ctx:
 
     # ---------------------------------------------------------------------------------------------- errors
 
-    def step_for(self, nxt: Any, code: str, fallback: Optional[Cmd] = None) -> Step:
-        return resolve(nxt, self.self_cmd, fallback or fallback_for(code, self.self_cmd, self.model, self.source))
+    def step_for(self, nxt: Any, code: str, fallback: Optional[Cmd] = None, message: str = "") -> Step:
+        return resolve(nxt, self.self_cmd, fallback or fallback_for(code, self.self_cmd, self.model, self.source, message))
 
     def api_failure(self, e: ApiError, lines: Optional[List[Any]] = None) -> Exit:
         """An API error in the one error shape. A step for a person exits 3; anything else exits 1."""
@@ -86,7 +86,7 @@ class Ctx:
         if self.key_source == "C2_API_KEY" and e.code in ("invalid_api_key", "not_signed_in", "key_scope"):
             step = self._env_key_step(e)
         else:
-            step = self.step_for(nxt, e.code)
+            step = self.step_for(nxt, e.code, message=e.message)
         r = Result(status="error", exit=NEEDS_PERSON if step.kind == "person" else FAILED, next=step.cmd, lines=list(lines or []))
         r.error = {"code": e.code, "message": e.message, "http_status": e.status}
         if e.request_id:

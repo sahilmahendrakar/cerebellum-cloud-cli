@@ -107,7 +107,11 @@ class Deploy(Signed):
         self.assertEqual(r.code, 1)
         self.assertContract(r)
         self.assertEqual(r.field("error"), "name_taken")
-        self.assertEqual(r.next, "c2 deploy other/receipts-9b --name <other-name>")
+        # a concrete name to try (the API decides whether it is free), never a placeholder
+        self.assertEqual(r.next, "c2 deploy other/receipts-9b --name receipts-9b-2")
+        self.stub.add_model("receipts-9b-2", "acme/receipts-9b")
+        r = self.run_c2("deploy", "other/receipts-9b", "--name", "receipts-9b-2")
+        self.assertEqual(r.next, "c2 deploy other/receipts-9b --name receipts-9b-3")
 
     def test_insufficient_credits_is_a_person_step(self) -> None:
         self.stub.credits = 0
@@ -150,8 +154,27 @@ class Deploy(Signed):
         self.stub.credits = 0
         r = self.run_c2("deploy", link, "--name", "other")
         self.assertEqual(r.code, 3)
-        self.assertEqual(r.next, "c2 deploy <the same download links> --name other")
+        self.assertContract(r)
+        # the signed links are never echoed: next: is a safe command, and running the same one again is said in words
+        self.assertEqual(r.next, "c2 status other")
+        self.assertTrue((r.field("again") or "").startswith("Run the same command again."), r.out)
+        self.assertNotIn("<", r.next)
         self.assertNotIn("deadbeef", r.out + r.err)
+
+    def test_a_long_or_multi_line_prompt_is_not_echoed(self) -> None:
+        self.stub.add_model("receipts-9b", "acme/receipts-9b")
+        self.stub.chat_error = "model_unavailable"
+        for args, stdin in ((["invoke", "receipts-9b", "x" * 300], ""), (["invoke", "receipts-9b", "line one\nline two"], ""),
+                            (["invoke", "receipts-9b", "-"], "from stdin"), (["invoke", "receipts-9b", "hi", "--system", "a\nb"], "")):
+            with self.subTest(args=args[2:]):
+                r = self.c2(*args, stdin=stdin, C2_API_KEY=self.key, _C2_BUDGET_S="5")
+                self.assertEqual(r.code, 1, r.out)
+                self.assertContract(r)
+                self.assertEqual(r.next, "c2 status receipts-9b")
+                self.assertTrue((r.field("again") or "").startswith("Run the same command again."), r.out)
+        r = self.c2("invoke", "receipts-9b", "short one", C2_API_KEY=self.key, _C2_BUDGET_S="5")
+        self.assertEqual(r.next, 'c2 invoke receipts-9b "short one"')  # short and one line: the user's own command
+        self.assertIsNone(r.field("again"))
 
     def test_local_folder_is_a_usage_error(self) -> None:
         os.makedirs(os.path.join(self.work, "out", "checkpoint-500"))

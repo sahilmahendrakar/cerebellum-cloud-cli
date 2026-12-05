@@ -423,16 +423,14 @@ def inspect(ctx: Ctx, src: Source) -> Result:
     if deploys == "now":
         r.add("deploys", "yes, at once")
         # the API's next call is this deploy; suggested_name is the name it gives the source, so no --name is needed
-        r.next = (deploy_cmd(src.shown, suggested, default=suggested) if not src.links
-                  else ["deploy", "<the same download links>", "--name", suggested or "NAME"])
+        _next_deploy(r, src, suggested)
         return r
     if deploys == "needs_review":
         # inspect only reports: deploying it is what stops to ask the person (c2 deploy prints the question)
         r.add("deploys", "needs review")
         r.add("summary", s(m, "summary"), 400)
         r.add("note", "It can't deploy at once. c2 deploy stops to ask the person whether to submit it for a review by hand.")
-        r.next = (deploy_cmd(src.shown, suggested, default=suggested) if not src.links
-                  else ["deploy", "<the same download links>", "--name", suggested or "NAME"])
+        _next_deploy(r, src, suggested)
         return r
     err = d(m, "error")
     code = safe_code(s(err, "code"), "not_deployable")
@@ -446,6 +444,16 @@ def inspect(ctx: Ctx, src: Source) -> Result:
     if r.exit != NEEDS_PERSON:
         r.exit = FAILED
     return r
+
+
+def _next_deploy(r: Result, src: Source, suggested: Optional[str]) -> None:
+    """After inspect: the deploy. Signed links are never printed, so for links it is said in words instead."""
+    if not src.links:
+        r.next = deploy_cmd(src.shown, suggested, default=suggested)
+        return
+    name = f" --name {suggested}" if suggested else " --name and a name"
+    r.add("deploy", f"run c2 deploy with the same links{name} (the links aren't printed here)")
+    r.next = ["status"]
 
 
 def delete(ctx: Ctx, name: str) -> Result:
