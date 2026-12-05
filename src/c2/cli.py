@@ -112,6 +112,10 @@ def build() -> Parser:
     p.add_argument("amount", nargs="?")
     p = cmd("guide")
     p.add_argument("topic", nargs="?")
+    p = cmd("skill")
+    p.add_argument("action", nargs="?")
+    p.add_argument("--project", action="store_true")
+    p.add_argument("--agent", action="append", default=[])
     return root
 
 
@@ -197,6 +201,9 @@ def self_cmd(command: str, args: argparse.Namespace, src: Optional[Source]) -> T
         out += [x for x in (args.action, args.arg) if x] + (["--write", args.write] if args.write else [])
     elif command == "billing":
         out += [x for x in (args.action, args.amount) if x]
+    elif command == "skill":
+        out += [args.action] if args.action else []
+        out += (["--project"] if args.project else []) + [x for n in args.agent for x in ("--agent", n)]
     return out, True
 
 
@@ -224,6 +231,23 @@ def guide(topic: Optional[str], printer: Printer) -> Result:
         # the guide is c2's own text; its example lines are indented, so none can be taken for a next: line
         printer._write(printer.out, text + "\n\n")
     return r
+
+
+def _skill(a: argparse.Namespace, env: Any, printer: Printer) -> Result:
+    """c2 skill install | show. Needs no API and no sign-in."""
+    from c2.commands import skill
+
+    if a.action == "show":
+        text = skill.text().rstrip("\n")
+        r = Result(status="done", data={"skill": skill.NAME, "version": __version__, "text": text}, next=["skill", "install"])
+        if not printer.json_mode:
+            r.lines = []
+            printer._write(printer.out, text + "\n\n")  # c2's own text, like the guide
+        return r
+    try:
+        return skill.install(env, os.getcwd(), a.project, a.agent)
+    except skill.NoAgent as e:
+        raise UsageError("skill", str(e)) from None
 
 
 def run(ctx_args: argparse.Namespace, env: Any, printer: Printer) -> Result:
@@ -275,6 +299,17 @@ def run(ctx_args: argparse.Namespace, env: Any, printer: Printer) -> Result:
         if a.topic and a.topic not in TOPICS:
             raise UsageError(command, f"Topics: {', '.join(TOPICS)}.")
         return guide(a.topic, printer)
+    if command == "skill":
+        from c2.commands import skill
+
+        if a.action not in ("install", "show") or (a.action == "show" and (a.project or a.agent)):
+            raise UsageError(command, "Use c2 skill install [--project] [--agent NAME]..., or c2 skill show.")
+        if a.action == "install":
+            try:
+                skill.resolve(a.agent)
+            except skill.UnknownAgent as e:
+                raise UsageError(command, str(e)) from None
+        return _skill(a, env, printer)
 
     wait = bool(getattr(a, "wait", False))
     minutes = getattr(a, "timeout", None) or 15.0

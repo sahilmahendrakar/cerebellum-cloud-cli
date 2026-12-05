@@ -111,6 +111,19 @@ COMMANDS: Dict[str, Command] = {
         [("add AMOUNT", "whole US dollars; nothing is charged until the person pays")],
         "errors",
     ),
+    "skill": Command(
+        "c2 skill install [--project] [--agent NAME]... | c2 skill show",
+        "The cerebellum-cloud skill tells coding agents when and how to use c2.\n"
+        "install writes it for each agent found on this machine; running it again\n"
+        "updates it. It never replaces a file it didn't write. show prints it.",
+        "c2 skill install",
+        [("install", "for your user (~/.claude/skills, ~/.agents/skills, ...)"),
+         ("--project", "into this project instead (.claude/skills, .agents/skills)"),
+         ("--agent NAME", "only this agent; repeat for more: claude-code, codex,\n"
+                          "cursor, gemini-cli, opencode, github-copilot, amp, cline"),
+         ("show", "print the skill")],
+        "",
+    ),
     "guide": Command(
         "c2 guide [deploy|call|errors|auth]",
         "The playbook for agents, for this version of c2.",
@@ -143,6 +156,7 @@ Commands
   keys list | create NAME | revoke ID    inference keys for apps
   billing [add AMOUNT]                   balance, or a checkout link
   guide [deploy|call|errors|auth]        the playbook for agents
+  skill install [--project] | show      the playbook as a skill for agents
 
 Options: --json (one JSON object), --version, -h/--help (also per command)
 Environment: C2_API_KEY, C2_API_URL, C2_CONFIG_DIR, C2_DEBUG=1

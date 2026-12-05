@@ -13,3 +13,5 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - `C2_API_KEY`, `C2_API_URL`, `C2_CONFIG_DIR` and `C2_DEBUG`.
 - Output for agents: `key: value` lines ending with one `next:` line, exit codes 0 to 4, and `--json`.
 - The `cerebellum-cloud` package, which installs the same tool.
+- The `cerebellum-cloud` Agent Skill (`skills/cerebellum-cloud/SKILL.md`), `c2 skill install [--project] [--agent NAME]`
+  and `c2 skill show`, and a Claude Code plugin and marketplace in `.claude-plugin/`.

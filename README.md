@@ -76,6 +76,7 @@ three variables in `.env`; `c2 guide call` shows the code.
 | `c2 keys list`, `c2 keys create NAME --write FILE`, `c2 keys revoke ID` | Inference keys for apps. |
 | `c2 billing [add AMOUNT]` | The balance, or a checkout link to add credits. |
 | `c2 guide [deploy\|call\|errors\|auth]` | The playbook for agents. |
+| `c2 skill install [--project] [--agent NAME]`, `c2 skill show` | The skill that tells coding agents to use c2, written for the agents on this machine. |
 
 `SOURCE` is a Hugging Face repo (`acme/receipts-9b`, `acme/receipts-9b@revision`, or its URL) or signed https
 download links. Deploying from a local folder isn't supported yet. Every command takes `--json` and `--help`.

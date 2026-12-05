@@ -46,8 +46,8 @@ def runnable(line: str) -> Tuple[bool, str]:
     """True when c2 accepts the command as printed (its argument checks), with no call made."""
     tokens = shlex.split(line)
     out, err = io.StringIO(), io.StringIO()
-    with mock.patch.object(cli, "_dispatch", lambda *a, **k: Result()), mock.patch.dict(os.environ, {"CLAUDECODE": "1"}), \
-            redirect_stdout(out), redirect_stderr(err):
+    with mock.patch.object(cli, "_dispatch", lambda *a, **k: Result()), mock.patch.object(cli, "_skill", lambda *a, **k: Result()), \
+            mock.patch.dict(os.environ, {"CLAUDECODE": "1"}), redirect_stdout(out), redirect_stderr(err):
         code = cli.main(tokens[1:])
     return code != 2, out.getvalue()
 
@@ -108,7 +108,9 @@ class EveryNextIsRunnable(CliTest):
                      ["billing"], ["billing", "add", "25"], ["guide"], ["guide", "deploy"], ["guide", "call"], ["guide", "errors"],
                      ["guide", "auth"], ["--help"], ["deploy", "--help"], ["--version"], ["inspect", "acme/receipts-9b-GGUF"],
                      ["inspect", "acme/blocked-9b"], ["inspect", "acme/mistral-review"], ["inspect", "acme/slow-9b"], ["inspect", LINK],
-                     ["deploy", "acme/receipts-9b"], ["delete", "receipts-9b"], ["status", "--json"], ["keys", "list", "--json"]):
+                     ["deploy", "acme/receipts-9b"], ["delete", "receipts-9b"], ["status", "--json"], ["keys", "list", "--json"],
+                     ["skill", "show"], ["skill", "install"], ["skill", "install"], ["skill", "install", "--project", "--agent", "codex"],
+                     ["skill", "install", "--json"], ["skill", "--help"], ["skill"], ["skill", "install", "--agent", "aider"]):
             self.run_c2(*args)
         # deploys in each state
         st.hf_linked = False

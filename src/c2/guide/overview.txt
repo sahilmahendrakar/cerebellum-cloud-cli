@@ -47,4 +47,5 @@ More
   c2 guide call      the endpoint from code, cold starts, context, tools
   c2 guide errors    every error code and what to do
   c2 guide auth      sign-in, keys, CI
+  c2 skill install   a skill, so the agents here reach for c2 by themselves
   c2 COMMAND --help  one command's options and an example
