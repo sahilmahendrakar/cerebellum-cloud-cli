@@ -1,0 +1,98 @@
+"""Help, guide and version output: size limits, one next: line, and the two distributions' versions."""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+
+import c2  # noqa: E402
+from c2.help import COMMANDS  # noqa: E402
+from tests.base import ROOT, CliTest  # noqa: E402
+
+
+class Contract(CliTest):
+    def assertNextOnce(self, out: str) -> None:
+        lines = out.rstrip("\n").split("\n")
+        self.assertTrue(lines[-1].startswith("next: c2 "), out)
+        self.assertEqual(sum(1 for ln in lines if ln.startswith("next:")), 1, out)
+
+    def test_top_help(self) -> None:
+        for args in (["--help"], ["-h"], []):
+            with self.subTest(args=args):
+                r = self.c2(*args)
+                self.assertEqual(r.code, 0, r.out)
+                self.assertLessEqual(len(r.lines), 40, r.out)
+                self.assertLessEqual(max(len(ln) for ln in r.lines), 80, r.out)
+                self.assertNextOnce(r.out)
+                self.assertEqual(r.err, "")
+                for name in COMMANDS:
+                    self.assertIn(name, r.out)
+
+    def test_every_command_help(self) -> None:
+        for name in COMMANDS:
+            for flag in ("--help", "-h"):
+                with self.subTest(command=name, flag=flag):
+                    r = self.c2(*name.split(), flag)
+                    self.assertEqual(r.code, 0, r.out)
+                    self.assertTrue(r.lines[0].startswith("usage: c2 "), r.out)
+                    self.assertLessEqual(len(r.lines), 30, r.out)
+                    self.assertLessEqual(max(len(ln) for ln in r.lines), 100, r.out)
+                    self.assertIn("Example", r.out)
+                    self.assertNextOnce(r.out)
+        self.assertEqual(len(self.stub.requests), 0, "help never calls the API")
+
+    def test_help_in_json(self) -> None:
+        r = self.c2("deploy", "--help", "--json")
+        self.assertEqual(r.code, 0)
+        self.assertTrue(r.json["ok"])
+        self.assertIn("usage: c2 deploy", r.json["help"])
+        self.assertEqual(r.json["next"]["run"], "c2 guide deploy")
+
+    def test_guide_topics(self) -> None:
+        for topic in ([], ["deploy"], ["call"], ["errors"], ["auth"]):
+            with self.subTest(topic=topic):
+                r = self.c2("guide", *topic)
+                self.assertEqual(r.code, 0, r.out)
+                self.assertLessEqual(len(r.lines), 60, r.out)
+                self.assertLessEqual(max(len(ln) for ln in r.lines), 100, r.out)
+                self.assertNextOnce(r.out)
+                # nothing in the guide may promise a wake or cold-start time
+                self.assertNotRegex(r.out.lower(), r"(wakes?|cold[- ]start)\D{0,30}\d+\s*(s|sec|seconds|min|minutes)\b")
+        self.assertEqual(len(self.stub.requests), 0)
+
+    def test_guide_lists_every_documented_error_code(self) -> None:
+        errors = self.c2("guide", "errors").out
+        for code in ("insufficient_credits", "name_taken", "repo_not_found", "not_deployable", "needs_review", "capacity",
+                     "rate_limit_exceeded", "invalid_api_key", "key_scope", "model_not_found"):
+            self.assertIn(code, errors)
+
+    def test_version(self) -> None:
+        r = self.c2("--version")
+        self.assertEqual(r.code, 0)
+        self.assertEqual(r.lines[0], f"c2 {c2.__version__}")
+        self.assertNextOnce(r.out)
+        self.assertEqual(self.c2("--version", "--json").json["version"], c2.__version__)
+
+    def test_both_distributions_have_one_version(self) -> None:
+        with open(os.path.join(ROOT, "packages", "cerebellum-cloud", "pyproject.toml"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertEqual(re.search(r'(?m)^version = "([^"]+)"', text).group(1), c2.__version__)
+        self.assertIn(f'"c2=={c2.__version__}"', text)
+        import cerebellum_cloud  # noqa: F401  (the package exists and imports)
+
+    def test_unknown_command(self) -> None:
+        r = self.c2("deplyo", "acme/x")
+        self.assertEqual(r.code, 2)
+        self.assertEqual(r.field("error"), "usage")
+        self.assertEqual(r.next, "c2 --help")
+        self.assertContract(r)
+
+
+sys.path.insert(0, os.path.join(ROOT, "packages", "cerebellum-cloud", "src"))
+
+if __name__ == "__main__":
+    unittest.main()

@@ -26,7 +26,7 @@ COMMANDS: Dict[str, Command] = {
         [("SOURCE", "a Hugging Face repo (acme/receipts-9b, @revision, or its URL),\n"
                     "or signed https download links"),
          ("--name NAME", "the model's name (default: the repo's name; needed for links)"),
-         ("--wait", "stay until the model is ready (15 minutes at most)"),
+         ("--wait", "stay until the model is ready (see --timeout)"),
          ("--request-review", "submit a model that needs our review (ask the person first)"),
          ("--timeout MIN", "how long --wait stays, in minutes (default 15)")],
         "deploy",
@@ -140,7 +140,7 @@ Commands
   delete MODEL --yes                     delete a model
   login | logout | whoami                sign in by link, sign out, show account
   link huggingface                       connect Hugging Face for private repos
-  keys list | create NAME --write FILE | revoke ID      inference keys
+  keys list | create NAME | revoke ID    inference keys for apps
   billing [add AMOUNT]                   balance, or a checkout link
   guide [deploy|call|errors|auth]        the playbook for agents
 
