@@ -1,0 +1,24 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cerebellum-cloud"
+# Keep in step with src/c2/__init__.py: the tests and the release workflow check that they match.
+version = "0.1.0"
+description = "Cerebellum Cloud's command-line tool. Installs c2, the same command."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.9"
+authors = [{ name = "Cerebellum Labs, Inc.", email = "founders@cerebellumlabs.ai" }]
+dependencies = ["c2==0.1.0"]
+
+[project.urls]
+Homepage = "https://www.cerebellumlabs.ai/cloud/"
+Source = "https://github.com/cerebellumlabs/c2"
+
+[project.scripts]
+cerebellum-cloud = "c2.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cerebellum_cloud"]
