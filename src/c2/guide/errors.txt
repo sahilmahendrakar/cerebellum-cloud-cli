@@ -19,7 +19,8 @@ Sign-in and keys
 Deploying
   repo_not_found       wrong name, or private: the person connects Hugging Face
   not_deployable       blocker: lines name what to change in the model's files
-  needs_review         ask the person, then next: submits it for review
+  needs_review         a status (exit 3), not an error: ask the person; if
+                       they say yes, next: submits it for review
   name_taken           another source has this name: add --name OTHER
   model_limit          a free account runs one model: delete one, or credits
   insufficient_credits the person adds credits at the link

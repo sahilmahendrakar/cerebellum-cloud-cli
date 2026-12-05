@@ -114,8 +114,8 @@ class CliTest(unittest.TestCase):
             self.assertLessEqual(len(lines), 30, r.out)
             if r.code == 3:
                 self.assertIsNotNone(r.field("ask"), r.out)
-                if r.field("error") != "login_denied":  # a denied sign-in asks the person a question, with no link
-                    self.assertIsNotNone(r.field("link"), r.out)
+                if r.field("link") is None:  # a decision for the person (try again? submit for review?) has no link
+                    self.assertIn("Ask the person whether", r.field("ask") or "", r.out)
         self.assertNoSecrets(r)
 
     def assertNoSecrets(self, r: Run) -> None:

@@ -20,13 +20,17 @@ class Signed(CliTest):
 
 class Deploy(Signed):
     def test_needs_review_stops_and_names_the_review_command(self) -> None:
-        r = self.run_c2("deploy", "acme/mistral-review")
-        self.assertEqual(r.code, 1, r.out)
+        r = self.run_c2("deploy", "acme/mistral-review", "--wait")
+        self.assertEqual(r.code, 3, r.out)
         self.assertContract(r)
         self.assertEqual(r.field("status"), "needs_review")
-        self.assertEqual(r.field("error"), "needs_review")
-        self.assertIn("Ask the person before you submit it", r.field("note") or "")
-        self.assertEqual(r.next, "c2 deploy acme/mistral-review --request-review")
+        self.assertIsNone(r.field("error"))
+        self.assertTrue((r.field("message") or "").startswith("This model can't deploy automatically."), r.out)
+        self.assertEqual(r.lines[-2:], ["ask: Ask the person whether to submit this model for review.",
+                                        "next: c2 deploy acme/mistral-review --request-review"])
+        r = self.run_c2("status", "mistral-review")  # the same question, from the model's own fields
+        self.assertEqual(r.code, 3, r.out)
+        self.assertEqual(r.next, "c2 deploy acme/mistral-review --name mistral-review --request-review")
         r = self.run_c2("deploy", "acme/mistral-review", "--request-review")
         self.assertEqual(r.code, 0, r.out)
         self.assertContract(r)
@@ -36,9 +40,13 @@ class Deploy(Signed):
 
     def test_needs_review_json(self) -> None:
         r = self.run_c2("deploy", "acme/mistral-review", "--json")
-        self.assertEqual(r.code, 1)
+        self.assertEqual(r.code, 3)
         self.assertContract(r, json_mode=True)
-        self.assertEqual(r.json["error"]["code"], "needs_review")
+        self.assertEqual(r.json["status"], "needs_person")
+        self.assertEqual(r.json["model"]["status"], "needs_review")
+        self.assertFalse(r.json["ok"])
+        self.assertEqual(r.json["next"], {"run": "c2 deploy acme/mistral-review --request-review",
+                                          "person": {"ask": "Ask the person whether to submit this model for review.", "link": ""}})
 
     def test_blocked_repo_lists_each_blocker(self) -> None:
         r = self.run_c2("deploy", "acme/blocked-9b")
@@ -225,7 +233,8 @@ class Inspect(Signed):
         r = self.run_c2("inspect", "acme/mistral-review")
         self.assertEqual(r.code, 0)
         self.assertContract(r)
-        self.assertEqual(r.next, "c2 deploy acme/mistral-review --request-review")
+        self.assertEqual(r.field("deploys"), "needs review")
+        self.assertEqual(r.next, "c2 deploy acme/mistral-review")  # which stops to ask the person
 
     def test_still_inspecting_exits_4(self) -> None:
         r = self.run_c2("inspect", "acme/slow-9b")

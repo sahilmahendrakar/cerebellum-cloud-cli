@@ -30,8 +30,11 @@ States
   inspecting, importing, deploying   moving on by themselves: wait
   ready                              call it: c2 invoke, then c2 env
   failed                             error: names the code; next: retries
-  needs_review                       can't deploy at once. Ask the person,
-                                     then: c2 deploy SOURCE --request-review
+  needs_review                       exit 3, ask: and no link: the person
+                                     decides whether to submit it for a
+                                     review by hand; next: is the submission
+                                     (--json: status needs_person; the
+                                     model's own status is model.status)
   requested                          submitted; Cerebellum emails the person
   waitlisted                         deploys when capacity opens; nothing to do
   paused                             out of credits or held: give the person

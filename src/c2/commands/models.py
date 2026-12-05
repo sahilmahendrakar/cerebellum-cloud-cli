@@ -15,6 +15,7 @@ from c2.source import Source
 from c2.text import safe_code
 
 MOVING = ("inspecting", "importing", "deploying")
+REVIEW_ASK = "Ask the person whether to submit this model for review."
 DEFAULT_WAIT_MIN = 15.0
 
 
@@ -99,14 +100,18 @@ def outcome(ctx: Ctx, r: Result, m: Dict[str, Any], source: Optional[Source], *,
             r.exit = FAILED
         return
     if status == "needs_review":
-        r.error = {"code": "needs_review", "message": s(m, "status_message") or "This model needs our review before it can deploy."}
-        r.add("error", "needs_review", 80)
-        r.add("note", "Submitting asks Cerebellum to review it by hand. Ask the person before you submit it.")
+        # The person decides whether to submit the model for a review by hand: exit 3, and the next: line is the
+        # submission itself, which the ask: line makes theirs to approve. (--json: status needs_person; the model's
+        # own status stays in model.status.)
         step = ctx.step_for(api_next, "needs_review", ["status", name])
-        step.cmd = _redeploy(ctx, source, name, review=True) or ["status", name]
+        submit = _redeploy(ctx, source, name, review=True)
+        if s(m, "status_message") is None:
+            r.add("message", "This model can't deploy at once. It can be submitted for a review by hand.")
         r.add("hint", step.hint, 300)
-        r.next = step.cmd
-        r.exit = FAILED
+        ask = REVIEW_ASK if submit else REVIEW_ASK + " If they say yes, run the same deploy command again with --request-review."
+        r.add("ask", ask)
+        r.status, r.exit, r.person = "needs_person", NEEDS_PERSON, {"ask": ask, "link": ""}
+        r.next = submit or ["status", name]
         return
     step = ctx.step_for(api_next, status, ["status", name])
     if status == "paused" and step.kind != "person":
@@ -422,10 +427,12 @@ def inspect(ctx: Ctx, src: Source) -> Result:
                   else ["deploy", "<the same download links>", "--name", suggested or "NAME"])
         return r
     if deploys == "needs_review":
-        r.add("deploys", "after our review (not at once)")
+        # inspect only reports: deploying it is what stops to ask the person (c2 deploy prints the question)
+        r.add("deploys", "needs review")
         r.add("summary", s(m, "summary"), 400)
-        r.add("note", "Submitting asks Cerebellum to review it by hand. Ask the person before you submit it.")
-        r.next = deploy_cmd(src.shown, suggested, True, default=suggested)
+        r.add("note", "It can't deploy at once. c2 deploy stops to ask the person whether to submit it for a review by hand.")
+        r.next = (deploy_cmd(src.shown, suggested, default=suggested) if not src.links
+                  else ["deploy", "<the same download links>", "--name", suggested or "NAME"])
         return r
     err = d(m, "error")
     code = safe_code(s(err, "code"), "not_deployable")
