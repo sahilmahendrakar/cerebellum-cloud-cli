@@ -68,7 +68,8 @@ COMMANDS: Dict[str, Command] = {
     ),
     "logs": Command(
         "c2 logs MODEL [--errors] [--limit N]",
-        "Recent requests to a model: time, status, tokens, latency, error code.\nNever prompts or answers.",
+        "Recent requests to a model: time, status, tokens, latency, error code.\nNever prompts or answers. "
+        "After failures, hint: says what the most frequent\nerror means (its c2 guide errors entry).",
         "c2 logs receipts-9b --errors",
         [("--errors", "only failed requests"), ("--limit N", "how many, 1 to 200 (default 20)")],
         "call",

@@ -458,6 +458,57 @@ class Account(Signed):
         self.assertIn("context_length_exceeded", r.out)
         self.assertEqual(self.stub.seen("GET", "/v1/requests")[0]["query"], {"model": "receipts-9b", "limit": "5", "errors": "true"})
         self.assertEqual(r.next, "c2 guide errors")
+        # the log keeps only the code: the hint quotes its guide entry and the model's context length, from the API
+        self.assertEqual(r.field("hint"), "context_length_exceeded (the failed request): shorten the prompt or lower --max-tokens "
+                                          "(c2 guide errors, Calling). receipts-9b takes 262,144 tokens in all: the prompt plus "
+                                          "max_tokens must fit in that.")
+        self.assertTrue(all(len(ln) <= 100 for ln in r.lines if ln.startswith("  ")), r.out)
+
+    def failed_rows(self, *codes: str) -> None:
+        self.stub.request_log = [
+            {"object": "request", "id": f"req_{i}", "request_id": f"req_{i}", "created_at": "2026-12-04T10:04:00.000Z", "model": "m",
+             "status": 400 if c == "context_length_exceeded" else 200 if not c else 502, "error_code": c or None, "stream": False,
+             "input_tokens": None if c else 12, "output_tokens": None if c else 6, "cost_usd": None, "latency_ms": 35, "ttft_ms": None,
+             "cold": False, "source": "api", "key_id": None} for i, c in enumerate(codes)]
+
+    def test_logs_hint_names_the_most_frequent_error(self) -> None:
+        self.stub.add_model("receipts-9b", "acme/receipts-9b")
+        self.failed_rows("timeout", "context_length_exceeded", "", "context_length_exceeded", "context_length_exceeded")
+        r = self.run_c2("logs", "receipts-9b")
+        self.assertEqual(r.code, 0, r.out)
+        self.assertContract(r)
+        self.assertTrue((r.field("hint") or "").startswith("context_length_exceeded (3 of 4 failed requests): shorten the prompt"), r.out)
+        self.assertEqual(r.next, "c2 guide errors")
+        j = self.run_c2("logs", "receipts-9b", "--json")
+        self.assertEqual(j.json["top_error"], {"code": "context_length_exceeded", "count": 3, "guide": "shorten the prompt or lower --max-tokens"})
+
+    def test_logs_hint_for_other_codes_needs_no_model_call(self) -> None:
+        self.stub.add_model("receipts-9b", "acme/receipts-9b")
+        for codes, hint in ((("upstream_502", "upstream_502", "timeout"), "upstream_502 (2 of 3 failed requests): no answer (or a cut one): run "
+                             "the same command again (c2 guide errors, Calling)."),
+                            (("rate_limited",), "rate_limited (the failed request): wait retry_after, then run it again (c2 guide errors, Calling)."),
+                            (("client_closed",), "client_closed (the failed request): see c2 guide errors.")):
+            with self.subTest(codes=codes):
+                self.failed_rows(*codes)
+                before = len(self.stub.seen("GET", "/v1/models/"))
+                r = self.run_c2("logs", "receipts-9b", "--errors")
+                self.assertEqual(r.field("hint"), hint)
+                self.assertEqual(len(self.stub.seen("GET", "/v1/models/")), before)
+
+    def test_logs_hint_without_the_context_length_when_the_model_cant_be_read(self) -> None:
+        self.stub.add_model("receipts-9b", "acme/receipts-9b")
+        self.stub.fault("/v1/models/receipts-9b", method="GET", status=500, code="server_error", times=5)
+        r = self.run_c2("logs", "receipts-9b", "--errors")
+        self.assertEqual(r.code, 0, r.out)
+        self.assertEqual(r.field("hint"), "context_length_exceeded (the failed request): shorten the prompt or lower --max-tokens "
+                                          "(c2 guide errors, Calling).")
+
+    def test_logs_without_failures_has_no_hint(self) -> None:
+        self.stub.add_model("receipts-9b", "acme/receipts-9b")
+        self.failed_rows("", "")
+        r = self.run_c2("logs", "receipts-9b")
+        self.assertIsNone(r.field("hint"))
+        self.assertEqual(r.next, "c2 usage")
 
     def test_billing(self) -> None:
         r = self.run_c2("billing")

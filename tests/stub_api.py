@@ -151,6 +151,7 @@ class Stub:
     def __init__(self) -> None:
         self.lock = threading.RLock()
         self.requests: List[Dict[str, Any]] = []
+        self.request_log: Optional[List[Dict[str, Any]]] = None  # GET /v1/requests rows in place of the example ones
         self.keys: Dict[str, Dict[str, Any]] = {}
         self.models: Dict[str, Model] = {}
         self.devices: Dict[str, Dict[str, Any]] = {}
@@ -710,6 +711,8 @@ class _Handler(BaseHTTPRequestHandler):
                  "model": name or "receipts-9b", "status": 400, "error_code": "context_length_exceeded", "stream": True, "input_tokens": None,
                  "output_tokens": None, "cost_usd": None, "latency_ms": 35, "ttft_ms": None, "cold": False, "source": "api", "key_id": None},
             ]
+            if st.request_log is not None:
+                rows = [dict(r, model=name or r.get("model")) for r in st.request_log]
             if query.get("errors") == "true":
                 rows = [r for r in rows if r["error_code"]]
             return self.send_json(200, {"object": "list", "data": rows[: int(query.get("limit") or 50)], "has_more": False})

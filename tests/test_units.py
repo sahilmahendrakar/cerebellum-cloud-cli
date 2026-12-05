@@ -298,3 +298,30 @@ class Config(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GuideEntries(unittest.TestCase):
+    """c2 logs quotes the c2 guide errors entry of a code: every code the log can hold has one."""
+
+    def test_every_inference_code_has_an_entry(self) -> None:
+        from c2 import guidebook
+        from tests import api_codes
+
+        for code in api_codes.INFERENCE:
+            if code in ("client_closed",):  # named in the section's heading, not an entry: the caller hung up
+                continue
+            with self.subTest(code=code):
+                real = code.replace("<status>", "502")
+                self.assertIsNotNone(guidebook.error_entry(real))
+        self.assertEqual(guidebook.error_entry("context_length_exceeded"), ("Calling", "shorten the prompt or lower --max-tokens"))
+        self.assertEqual(guidebook.error_entry("file_not_ignored"), ("This machine", "git could commit the file: do what hint: says"))
+        for code in ("upstream_", "upstream_abc", "nope", ""):
+            self.assertIsNone(guidebook.error_entry(code), code)
+
+    def test_entries_span_their_lines(self) -> None:
+        from c2 import guidebook
+
+        section, what = guidebook.error_entry("stream_time_limit") or ("", "")
+        self.assertEqual(section, "Calling")
+        self.assertEqual(what, "no answer (or a cut one): run the same command again")
+        self.assertIn("App keys", (guidebook.error_entry("key_limit") or ("", ""))[1])

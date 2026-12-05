@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any, Dict, List, Optional
 
-from c2 import fmt
+from c2 import fmt, guidebook
 from c2.context import Ctx
 from c2.fmt import d, lst, n, s
-from c2.http import ApiError
+from c2.http import ApiError, NetError
 from c2.nextstep import safe_link, valid_name
 from c2.output import NEEDS_PERSON, Result, fail
 from c2.text import clean, safe_code
@@ -114,9 +115,31 @@ def logs(ctx: Ctx, model: str, errors: bool, limit: int) -> Result:
     r.add_table("requests", rows)
     if body.get("has_more") is True:
         r.add("more", "older requests exist (c2 logs --limit raises the count, up to 200)")
-    failed = any(s(x, "error_code") for x in entries)
-    r.next = ["guide", "errors"] if failed else ["usage"]
+    codes = [safe_code(s(x, "error_code"), "") for x in entries if s(x, "error_code")]
+    r.next = ["guide", "errors"] if codes else ["usage"]
+    if codes:
+        top, count = Counter(codes).most_common(1)[0]
+        r.add("hint", _error_hint(ctx, model, top, count, len(codes)), 500)
+        r.data["top_error"] = {"code": top, "count": count, "guide": (guidebook.error_entry(top) or ("", None))[1]}
     return r
+
+
+def _error_hint(ctx: Ctx, model: str, code: str, count: int, failed: int) -> str:
+    """What the most frequent error in a listing means, in the words of its c2 guide errors entry. The log keeps
+    only the code (never the error's message or the request's text), so for context_length_exceeded the model's
+    context length, which the API does keep, gives the number the request went over."""
+    share = f"{count} of {failed} failed requests" if failed > 1 else "the failed request"
+    entry = guidebook.error_entry(code)
+    text = f"{code} ({share}): " + (f"{entry[1]} (c2 guide errors, {entry[0]})." if entry else "see c2 guide errors.")
+    if code == "context_length_exceeded":
+        try:
+            m = ctx.call("GET", f"/models/{model}", timeout=10).body
+        except (ApiError, NetError):
+            m = None
+        limit = n(m, "context_length") if isinstance(m, dict) else None
+        if limit is not None and limit > 0:
+            text += f" {model} takes {int(limit):,} tokens in all: the prompt plus max_tokens must fit in that."
+    return text
 
 
 def billing(ctx: Ctx) -> Result:
