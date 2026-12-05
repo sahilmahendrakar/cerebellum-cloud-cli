@@ -33,15 +33,30 @@ class DeviceFlow(CliTest):
         self.assertEqual(r.code, 3, r.out)
         self.assertEqual(r.field("link"), first.field("link"))
 
-    def test_denied_starts_a_new_link(self) -> None:
+    def test_denied_is_reported_once_and_no_new_link_is_opened(self) -> None:
         first = self.c2("whoami")
         self.stub.deny()
         r = self.c2("whoami")
-        self.assertEqual(r.code, 3)
+        self.assertEqual(r.code, 3, r.out)
         self.assertContract(r)
-        self.assertEqual(r.field("note"), "The last link was denied. This is a new one.")
-        self.assertNotEqual(r.field("link"), first.field("link"))
+        self.assertEqual(r.lines, ["error: login_denied", "message: The person denied this sign-in. Nothing was granted.",
+                                   "ask: The sign-in was denied in the browser. Ask the person whether to try again.", "next: c2 login"])
+        self.assertEqual(len(self.stub.seen("POST", "/v1/auth/device")), 1)  # no new link in the same run
+        self.assertFalse(os.path.exists(os.path.join(self.cfg, "pending.json")))
+        j = self.c2("whoami", "--json")  # the next run starts fresh: a new link
+        self.assertEqual(j.code, 3)
+        self.assertNotEqual(j.json["next"]["person"]["link"], first.field("link"))
         self.assertEqual(len(self.stub.seen("POST", "/v1/auth/device")), 2)
+
+    def test_denied_in_json(self) -> None:
+        self.c2("login")
+        self.stub.deny()
+        r = self.c2("login", "--json")
+        self.assertEqual(r.code, 3)
+        self.assertContract(r, json_mode=True)
+        self.assertEqual(r.json["status"], "needs_person")
+        self.assertEqual(r.json["error"]["code"], "login_denied")
+        self.assertEqual(r.json["next"]["run"], "c2 login")
 
     def test_expired_starts_a_new_link(self) -> None:
         first = self.c2("whoami")

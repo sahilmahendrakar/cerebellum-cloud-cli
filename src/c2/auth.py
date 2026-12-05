@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from c2.context import Ctx
 
 ASK = "Open the link and press Approve. New here? Sign up on the same page."
+DENIED_ASK = "The sign-in was denied in the browser. Ask the person whether to try again."
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{8,512}$")
 SIGN_IN_CODES = ("invalid_api_key", "not_signed_in")
 
@@ -169,6 +170,16 @@ def _needs_person(ctx: Ctx, p: Dict[str, Any], note: str = "") -> Exit:
     return Exit(r)
 
 
+def _denied(ctx: Ctx, err: ApiError) -> Exit:
+    """The person pressed Deny. Not retried: whether to try again is the person's call. The pending code is gone,
+    so the next run starts a fresh sign-in."""
+    r = Result(status="needs_person", exit=NEEDS_PERSON, next=["login"])
+    r.error = {"code": "login_denied", "message": err.message}
+    r.add("error", "login_denied").add("message", err.message, 400).add("ask", DENIED_ASK)
+    r.person = {"ask": DENIED_ASK, "link": ""}
+    return Exit(r)
+
+
 def _collect(ctx: Ctx, p: Dict[str, Any]) -> tuple[str, Optional[Dict[str, Any]], Optional[ApiError]]:
     """One poll: ("approved", body), ("pending"|"slow_down", err), ("gone", err) for denied/expired, or raises."""
     try:
@@ -212,8 +223,9 @@ def sign_in(ctx: Ctx) -> str:
             other = _someone_else_saved(ctx)
             if other:
                 return other
-            denied = bool(err and err.code == "login_denied")
-            note = "The last link was denied. This is a new one." if denied else "The last link expired. This is a new one."
+            if err and err.code == "login_denied":
+                raise _denied(ctx, err)  # a person's decision: report it once, and open no new link in this run
+            note = "The last link expired. This is a new one."
             p = None
         elif not ctx.interactive:
             raise _needs_person(ctx, p)
@@ -243,9 +255,9 @@ def _poll_at_terminal(ctx: Ctx, p: Dict[str, Any]) -> str:
                 interval = max(interval + 5, (err.retry_after if err and err.retry_after else 0))
             elif state == "gone":
                 _drop_pending(ctx)
-                code = err.code if err else "login_expired"
-                why = "The link was denied. Nothing was granted." if code == "login_denied" else "The link expired before it was approved."
-                raise fail(code, why, next=list(ctx.self_cmd))
+                if err and err.code == "login_denied":
+                    raise _denied(ctx, err)
+                raise fail("login_expired", "The link expired before it was approved.", next=list(ctx.self_cmd))
     except KeyboardInterrupt:
         raise _needs_person(ctx, p) from None
     _drop_pending(ctx)
