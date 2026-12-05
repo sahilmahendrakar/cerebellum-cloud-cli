@@ -107,11 +107,30 @@ class Deploy(Signed):
         self.assertEqual(r.code, 1)
         self.assertContract(r)
         self.assertEqual(r.field("error"), "name_taken")
-        # a concrete name to try (the API decides whether it is free), never a placeholder
+        # the API's suggested_name, never a name c2 makes up or a placeholder
         self.assertEqual(r.next, "c2 deploy other/receipts-9b --name receipts-9b-2")
         self.stub.add_model("receipts-9b-2", "acme/receipts-9b")
         r = self.run_c2("deploy", "other/receipts-9b", "--name", "receipts-9b-2")
-        self.assertEqual(r.next, "c2 deploy other/receipts-9b --name receipts-9b-3")
+        self.assertEqual(r.next, "c2 deploy other/receipts-9b --name receipts-9b-2-2")  # the API's rule: a number is added
+        # the suggestion skips every used name: receipts-9b-2 and -3 are taken, so the answer for receipts-9b is -4
+        self.stub.add_model("receipts-9b-3", "acme/receipts-9b")
+        r = self.run_c2("deploy", "other/receipts-9b")
+        self.assertEqual(r.next, "c2 deploy other/receipts-9b --name receipts-9b-4")
+        # running the suggestion works
+        r = self.run_c2("deploy", "other/receipts-9b", "--name", "receipts-9b-4")
+        self.assertEqual(r.code, 0, r.out)
+
+    def test_name_taken_follows_the_apis_suggestion_only(self) -> None:
+        for suggested, want in (("receipts-alt", "c2 deploy other/receipts-9b --name receipts-alt"), (None, "c2 status"),
+                                ("Bad Name; rm", "c2 status")):
+            with self.subTest(suggested=suggested):
+                self.stub.fault("/v1/models", method="POST", status=409, code="name_taken", message="You already have a model called receipts-9b.",
+                                next={"hint": "Pick another name, or delete the model that has this one."},
+                                more={"param": "name", "name": "receipts-9b", "suggested_name": suggested})
+                r = self.run_c2("deploy", "other/receipts-9b")
+                self.assertEqual(r.code, 1, r.out)
+                self.assertContract(r)
+                self.assertEqual(r.next, want)
 
     def test_insufficient_credits_is_a_person_step(self) -> None:
         self.stub.credits = 0

@@ -15,8 +15,13 @@ class GoldenPath(CliTest):
         self.assertEqual(r.code, 3, r.out)
         self.assertContract(r)
         self.assertEqual(r.lines[0], "status: needs_person")
-        self.assertEqual(r.field("ask"), "Open the link and press Approve. New here? Sign up on the same page.")
-        self.assertRegex(r.field("link") or "", r"^https://www\.cerebellumlabs\.ai/cloud/device/\?code=[A-Z]{4}-[A-Z]{4}$")
+        # the code is shown as well as the link: from another network the page asks the person to type it
+        code = r.field("code") or ""
+        self.assertRegex(code, r"^[A-Z]{4}-[A-Z]{4}$")
+        self.assertEqual(r.field("ask"), f"Open the link and press Approve. If the page asks for a code, it is {code}. "
+                                         "New here? Sign up on the same page.")
+        self.assertEqual(r.field("link"), f"https://www.cerebellumlabs.ai/cloud/device/?code={code}")
+        self.assertEqual([ln.split(":")[0] for ln in r.lines], ["status", "ask", "link", "code", "expires_in", "next"])
         self.assertEqual(r.field("expires_in"), "10 min")
         self.assertEqual(r.next, "c2 deploy acme/receipts-9b")
         self.assertEqual(self.stub.seen("POST", "/v1/models"), [])
@@ -98,7 +103,11 @@ class GoldenPath(CliTest):
         self.assertContract(r, json_mode=True)
         self.assertEqual(r.json["status"], "needs_person")
         self.assertEqual(r.json["next"]["run"], "c2 deploy acme/receipts-9b")
-        self.assertEqual(set(r.json["next"]["person"]), {"ask", "link"})
+        person = r.json["next"]["person"]
+        self.assertEqual(set(person), {"ask", "link", "code"})
+        self.assertRegex(person["code"], r"^[A-Z]{4}-[A-Z]{4}$")
+        self.assertIn(person["code"], person["ask"])
+        self.assertTrue(person["link"].endswith(f"?code={person['code']}"))
         self.stub.approve()
         r = self.c2("deploy", "acme/receipts-9b", "--wait", "--json")
         self.assertEqual(r.code, 0, r.out + r.err)

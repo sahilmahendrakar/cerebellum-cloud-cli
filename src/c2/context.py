@@ -77,16 +77,19 @@ class Ctx:
 
     # ---------------------------------------------------------------------------------------------- errors
 
-    def step_for(self, nxt: Any, code: str, fallback: Optional[Cmd] = None, message: str = "") -> Step:
-        return resolve(nxt, self.self_cmd, fallback or fallback_for(code, self.self_cmd, self.model, self.source, message))
+    def step_for(self, nxt: Any, code: str, fallback: Optional[Cmd] = None, suggested: Any = None) -> Step:
+        return resolve(nxt, self.self_cmd, fallback or fallback_for(code, self.self_cmd, self.model, self.source, suggested))
 
-    def api_failure(self, e: ApiError, lines: Optional[List[Any]] = None) -> Exit:
-        """An API error in the one error shape. A step for a person exits 3; anything else exits 1."""
+    def api_failure(self, e: ApiError, lines: Optional[List[Any]] = None, hint: Optional[str] = None) -> Exit:
+        """An API error in the one error shape. A step for a person exits 3; anything else exits 1. ``hint``: c2's
+        own hint, in place of the API's."""
         nxt = e.error.get("next")
         if self.key_source == "C2_API_KEY" and e.code in ("invalid_api_key", "not_signed_in", "key_scope"):
             step = self._env_key_step(e)
         else:
-            step = self.step_for(nxt, e.code, message=e.message)
+            step = self.step_for(nxt, e.code, suggested=e.error.get("suggested_name"))
+        if hint:
+            step.hint = hint
         r = Result(status="error", exit=NEEDS_PERSON if step.kind == "person" else FAILED, next=step.cmd, lines=list(lines or []))
         r.error = {"code": e.code, "message": e.message, "http_status": e.status}
         if e.request_id:

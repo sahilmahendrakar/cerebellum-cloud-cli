@@ -36,8 +36,10 @@ Exit codes
 First run
   With no sign-in, the first command prints a sign-in link and exits 3:
     status: needs_person
-    ask: Open the link and press Approve. New here? Sign up on the same page.
-    link: https://www.cerebellumlabs.ai/cloud/device?code=WDJB-MJHT
+    ask: Open the link and press Approve. If the page asks for a code, it
+      is WDJB-MJHT. New here? Sign up on the same page.   (one line)
+    link: https://www.cerebellumlabs.ai/cloud/device/?code=WDJB-MJHT
+    code: WDJB-MJHT
     expires_in: 10 min
   Once the person has approved, run the same command again. It signs in and
   carries on. In CI, set C2_API_KEY instead (c2 guide auth).

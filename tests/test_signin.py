@@ -112,8 +112,109 @@ class DeviceFlow(CliTest):
     def test_device_request_carries_a_clean_device_name(self) -> None:
         self.c2("login")
         body = self.stub.seen("POST", "/v1/auth/device")[0]["body"]
-        self.assertRegex(body.get("device_name", ""), r"^[A-Za-z0-9._ -]{1,64}$")
+        # already in the form the API keeps: letters, digits and . _ - only, 40 at most
+        self.assertRegex(body.get("device_name", ""), r"^[A-Za-z0-9._-]{1,40}$")
         self.assertNotIn("device_code", json.dumps(body))
+
+    def test_device_request_sends_only_a_known_agent(self) -> None:
+        for extra, want in (({"CLAUDECODE": None, "COPILOT_MODEL": "gpt"}, "copilot"),
+                            ({"CLAUDECODE": None, "AI_AGENT": "Some Bot"}, None)):
+            with self.subTest(extra=extra):
+                before = len(self.stub.seen("POST", "/v1/auth/device"))
+                r = self.c2("login", env=self.env(**extra))
+                self.assertEqual(r.code, 3, r.out)
+                post = self.stub.seen("POST", "/v1/auth/device")[before]
+                self.assertEqual(post["body"].get("agent"), want)
+                ua = post["headers"]["user-agent"]
+                self.assertTrue(ua.endswith(f"; agent: {want})") if want else "agent:" not in ua, ua)
+                os.remove(os.path.join(self.cfg, "pending.json"))
+
+    def test_signed_in_as_the_accounts_email(self) -> None:
+        self.c2("whoami")
+        self.stub.approve()
+        r = self.c2("whoami")
+        self.assertEqual(r.code, 0, r.out + r.err)
+        self.assertIn("note: Signed in as ada@example.com. The key is saved in ", r.err)
+        self.assertEqual(r.field("account"), "ada@example.com")
+        self.assertNotIn("ada@example.com", r.next or "")
+        with open(os.path.join(self.cfg, "credentials.json"), encoding="utf-8") as f:
+            entry = json.load(f)["entries"][self.stub.url]
+        self.assertEqual(entry["email"], "ada@example.com")
+
+    def test_a_link_being_made_at_once_is_tried_once_more(self) -> None:
+        # 429 device_pending with retry_after_s 1: another link from this address was being made at that moment
+        busy = {"limit": {"name": "device_pending", "max": 5, "window": "at once"}}
+        self.stub.fault("/v1/auth/device", method="POST", status=429, code="rate_limit_exceeded", retry_after_s=1,
+                        message="Another sign-in link from this address is being created right now. Try again in a second.", more=busy)
+        r = self.c2("login")
+        self.assertEqual(r.code, 3, r.out + r.err)
+        self.assertContract(r)
+        self.assertEqual(len(self.stub.seen("POST", "/v1/auth/device")), 2)
+        # twice in a row: tried once more only, then reported with the API's words
+        os.remove(os.path.join(self.cfg, "pending.json"))
+        self.stub.fault("/v1/auth/device", method="POST", times=2, status=429, code="rate_limit_exceeded", retry_after_s=1,
+                        message="Another sign-in link from this address is being created right now. Try again in a second.", more=busy)
+        r = self.c2("login")
+        self.assertEqual(r.code, 1, r.out)
+        self.assertContract(r)
+        self.assertEqual(r.field("error"), "rate_limit_exceeded")
+        self.assertEqual(len(self.stub.seen("POST", "/v1/auth/device")), 4)
+        self.assertEqual(r.next, "c2 login")
+
+    def test_a_long_limit_on_new_links_is_not_waited_out(self) -> None:
+        for name in ("device_pending", "device_codes", "device_codes_wide"):
+            with self.subTest(limit=name):
+                before = len(self.stub.seen("POST", "/v1/auth/device"))
+                self.stub.fault("/v1/auth/device", method="POST", status=429, code="rate_limit_exceeded", retry_after_s=540,
+                                message="Rate limit reached: 30 new sign-in links per 10 minutes from one network. Try again in 9 minutes.",
+                                more={"limit": {"name": name, "max": 30, "window": "10 minutes"}})
+                r = self.c2("deploy", "acme/receipts-9b")
+                self.assertEqual(r.code, 1, r.out)
+                self.assertContract(r)
+                self.assertEqual(r.field("error"), "rate_limit_exceeded")
+                self.assertEqual(r.field("retry_after"), "540 s")
+                self.assertEqual(r.next, "c2 deploy acme/receipts-9b")
+                self.assertEqual(len(self.stub.seen("POST", "/v1/auth/device")) - before, 1)
+
+    def test_link_sign_in_off_points_to_c2_api_key(self) -> None:
+        off = {"person": {"link": "https://www.cerebellumlabs.ai/cloud/keys/",
+                          "ask": "Link sign-in is off right now. Create a management key on the Keys page of the Cerebellum Cloud console "
+                                 "and give it to me as the environment variable C2_API_KEY, not in chat."}}
+        self.stub.fault("/v1/auth/device", method="POST", status=503, code="management_api_off", retry_after_s=300, next=off,
+                        message="Link sign-in is switched off on this server for now. A person can create a management key on the Keys page instead.")
+        for json_mode in (False, True):
+            with self.subTest(json_mode=json_mode):
+                if json_mode:
+                    self.stub.fault("/v1/auth/device", method="POST", status=503, code="management_api_off", retry_after_s=300, next=off,
+                                    message="Link sign-in is switched off.")
+                r = self.c2("deploy", "acme/receipts-9b", *(["--json"] if json_mode else []))
+                self.assertEqual(r.code, 3, r.out)
+                self.assertContract(r, json_mode=json_mode)
+                if json_mode:
+                    self.assertEqual(r.json["error"]["code"], "management_api_off")
+                    self.assertEqual(r.json["next"]["person"]["link"], "https://www.cerebellumlabs.ai/cloud/keys/")
+                    continue
+                self.assertEqual(r.field("error"), "management_api_off")
+                self.assertIn("Sign-in by link is off on this server for now.", r.field("hint") or "")
+                self.assertIn("C2_API_KEY", r.field("hint") or "")
+                self.assertEqual(r.field("link"), "https://www.cerebellumlabs.ai/cloud/keys/")
+                self.assertEqual(r.next, "c2 deploy acme/receipts-9b")
+        self.assertFalse(os.path.exists(os.path.join(self.cfg, "pending.json")))
+
+    def test_management_api_off_on_collect_keeps_the_apis_words(self) -> None:
+        self.c2("whoami")
+        self.stub.approve()
+        self.stub.fault("/v1/auth/token", method="POST", status=503, code="management_api_off", retry_after_s=300,
+                        message="The management API is switched off for now. Calling models still works. Try again later.",
+                        next={"person": {"link": "https://www.cerebellumlabs.ai/cloud/", "ask": "Use the Cerebellum Cloud console while the API is off."}})
+        r = self.c2("whoami")
+        self.assertEqual(r.code, 3, r.out)
+        self.assertContract(r)
+        self.assertEqual(r.field("error"), "management_api_off")
+        self.assertIsNone(r.field("hint"))  # no key helps while the whole management API is off: no C2_API_KEY hint
+        self.assertEqual(r.field("link"), "https://www.cerebellumlabs.ai/cloud/")
+        r = self.c2("whoami")  # back on: the approved code is still collected
+        self.assertEqual(r.code, 0, r.out)
 
     def test_login_in_json(self) -> None:
         r = self.c2("login", "--json")

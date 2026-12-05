@@ -1,0 +1,18 @@
+# The agent slugs the Cerebellum Cloud API knows: POST /v1/auth/device takes one as `agent` (anything else is not
+# shown or stored), and the API reads one from the User-Agent's `agent:` part. Copied from the API's OpenAPI document
+# (GET /v1/openapi.json, DeviceSignInRequest.agent), in its order. tests/test_units.py checks that c2/agent.py sends
+# only these; the API's end-to-end check of c2 compares this file with the server's own list.
+claude-code
+codex
+cursor
+gemini-cli
+opencode
+copilot
+aider
+amp
+cline
+windsurf
+augment
+replit
+goose
+ci

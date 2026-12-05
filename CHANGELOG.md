@@ -9,7 +9,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 - Commands: `deploy`, `inspect`, `status`, `invoke`, `env`, `logs`, `usage`, `delete`, `login`, `logout`, `whoami`,
   `link huggingface`, `keys list|create|revoke`, `billing [add]` and `guide`.
-- Sign-in by link (the OAuth device flow), with the key saved per API URL.
+- Sign-in by link (the OAuth device flow), with the key saved per API URL. The sign-in block shows the code beside
+  the link (the approve page asks for it when opened from another network), and c2 says which account it signed in
+  as.
 - `C2_API_KEY`, `C2_API_URL`, `C2_CONFIG_DIR` and `C2_DEBUG`.
 - Output for agents: `key: value` lines ending with one `next:` line, exit codes 0 to 4, and `--json`.
 - The `cerebellum-cloud` package, which installs the same tool.

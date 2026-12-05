@@ -259,6 +259,15 @@ class Stub:
 
     # ---------------------------------------------------------------------------------------------- the deploy machine
 
+    def free_name(self, name: str) -> Optional[str]:
+        """deploys.ts freeName(): NAME-2, -3 ... (llama-3 -> llama-3-2), the first no model uses, cut to 63."""
+        for n in range(2, 100):
+            tail = f"-{n}"
+            base = re.sub(r"[._-]+$", "", name[: 63 - len(tail)])
+            if base and f"{base}{tail}" not in self.models:
+                return f"{base}{tail}"
+        return None
+
     def tick(self, m: Model) -> None:
         """Moves an inspection on once its time has come (deploys.ts advanceDeploy, run by every POST and GET)."""
         with self.lock:
@@ -781,8 +790,9 @@ class _Handler(BaseHTTPRequestHandler):
         with st.lock:
             existing = st.models.get(name)
             if existing and existing.source != source and existing.status != "failed":
+                # deploys.ts taken(): the name in its own field and a free one to use instead (null when -2 to -99 are used)
                 return self.error(409, "name_taken", f"You already have a model called {name} from another source. Pick another name, or delete that model first.",
-                                  st.next_for_error("name_taken"), param="name")
+                                  st.next_for_error("name_taken"), param="name", name=name, suggested_name=st.free_name(name))
             if existing and existing.status != "failed":
                 if existing.status == "needs_review" and review:
                     existing.request_review = True
@@ -895,7 +905,7 @@ class _Handler(BaseHTTPRequestHandler):
             k = st.keys[secret]
             k["origin"] = {"via": "cli", "device": "test-box", "agent": None}
         self.send_json(200, {"api_key": secret, "key_id": k["id"], "kind": "management", "expires_at": k["expires_at"],
-                             "account": {"id": "a_3k9x2m4q7p1a"}}, {"cache-control": "no-store"})
+                             "account": {"id": "a_3k9x2m4q7p1a", "email": "ada@example.com"}}, {"cache-control": "no-store"})
 
     # ---------------------------------------------------------------------------------------------- inference
 

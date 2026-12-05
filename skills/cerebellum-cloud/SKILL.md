@@ -46,8 +46,9 @@ another). If your tool stops long commands, `c2 guide deploy` says how to wait.
    once the task you were given is done.
 2. Exit codes: 0 done; 1 failed (read `error:`, then run `next:`); 2 wrong usage (the correct usage is printed);
    3 needs a person; 4 not finished when the wait ended (run `next:` to keep waiting).
-3. Exit 3 means a person must act. Give them the `ask:` sentence and the `link:` as printed, wait until they
-   say it is done, then run `next:`. Never open, approve or pay through the link yourself.
+3. Exit 3 means a person must act. Give them the `ask:` sentence and the `link:` as printed (a sign-in `ask:`
+   carries the `code:` the page may ask them to type), wait until they say it is done, then run `next:`. Never
+   open, approve or pay through the link yourself.
 4. Running a command again is always safe: it resumes and never makes a second model. After a timeout, a
    killed command or an error, run the same line again.
 5. Never ask the person for a key, print one, or put one in a command or in chat. c2 signs in by link, and

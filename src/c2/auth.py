@@ -18,9 +18,10 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, Iterator, Optional
+from urllib.parse import urlsplit
 
 from c2 import __version__, lock
-from c2.agent import device_name
+from c2.agent import device_name, known_agent
 from c2.credentials import UnsafeFile, ensure_dir
 from c2.fmt import minutes, parse_time
 from c2.http import ApiError, NetError
@@ -31,7 +32,13 @@ from c2.text import add_secret, clean
 if TYPE_CHECKING:
     from c2.context import Ctx
 
-ASK = "Open the link and press Approve. New here? Sign up on the same page."
+# One sentence an agent passes on as is. The code is in it as well as on its own line: from another network than the
+# one c2 runs on (an agent in the cloud, a phone), the approve page asks the person to type it.
+ASK = "Open the link and press Approve. If the page asks for a code, it is {code}. New here? Sign up on the same page."
+ASK_NO_CODE = "Open the link and press Approve. New here? Sign up on the same page."
+USER_CODE_RE = re.compile(r"^[A-Z]{4}-[A-Z]{4}$")
+OFF_HINT = ("Sign-in by link is off on this server for now. A management key works without it: a person creates one on the "
+            "Keys page and sets it as C2_API_KEY in this environment (never pasted into chat).")
 DENIED_ASK = "The sign-in was denied in the browser. Ask the person whether to try again."
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{8,512}$")
 SIGN_IN_CODES = ("invalid_api_key", "not_signed_in")
@@ -82,6 +89,7 @@ def save(ctx: Ctx, body: Dict[str, Any]) -> str:
         "kind": body.get("kind") if isinstance(body.get("kind"), str) else None,
         "expires_at": body.get("expires_at") if isinstance(body.get("expires_at"), str) else None,
         "account_id": account.get("id") if isinstance(account.get("id"), str) else None,
+        "email": clean(account.get("email"), 200) or None,
         "saved_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     try:
@@ -89,7 +97,9 @@ def save(ctx: Ctx, body: Dict[str, Any]) -> str:
     except (UnsafeFile, OSError) as e:
         raise fail("credentials_unwritable", f"Signed in, but the key couldn't be saved: {e}",
                    next=["guide", "auth"], hint="Fix the config folder (or set C2_CONFIG_DIR), then sign in again.") from None
-    ctx.printer.note(f"Signed in. The key is saved in {ctx.credentials.path} (not shown).")
+    # who approved it: a stranger who was passed the link and approved it with their own account shows up here at once
+    who = f" as {entry['email']}" if entry["email"] else ""
+    ctx.printer.note(f"Signed in{who}. The key is saved in {ctx.credentials.path} (not shown).")
     return key
 
 
@@ -132,11 +142,19 @@ def _drop_pending(ctx: Ctx) -> None:
 
 
 def _start(ctx: Ctx) -> Dict[str, Any]:
-    body = {"device_name": device_name(), "agent": ctx.agent or None, "client": f"c2-cli/{__version__}"}
+    body = {"device_name": device_name(), "agent": known_agent(ctx.agent), "client": f"c2-cli/{__version__}"}
     # One try only: this route ignores Idempotency-Key, and every new code takes one of the few an address may hold
     # pending, so a retry could leave codes nobody will use. A failure is reported; the next run starts again.
-    r = ctx.client.request("POST", "/auth/device", body={k: v for k, v in body.items() if v}, timeout=20,
-                           idempotent=False, retry=False)
+    sent = {k: v for k, v in body.items() if v}
+    try:
+        r = ctx.client.request("POST", "/auth/device", body=sent, timeout=20, idempotent=False, retry=False)
+    except ApiError as e:
+        if not _busy_creating(e) or not ctx.budget.remaining() > (e.retry_after or 0) + 15:
+            raise
+        # another link from this address was being made at that very moment (parallel runs, a shared address): the
+        # API says to try again in a second, and nothing was made, so one more try is safe
+        time.sleep(e.retry_after or 1)
+        r = ctx.client.request("POST", "/auth/device", body=sent, timeout=20, idempotent=False, retry=False)
     b = r.body if isinstance(r.body, dict) else {}
     code = b.get("device_code")
     link = safe_link(b.get("verification_uri_complete")) or safe_link(b.get("verification_uri"))
@@ -145,9 +163,10 @@ def _start(ctx: Ctx) -> Dict[str, Any]:
     add_secret(code)
     expires_in = b.get("expires_in") if isinstance(b.get("expires_in"), (int, float)) and b["expires_in"] > 0 else 600
     interval = b.get("interval") if isinstance(b.get("interval"), (int, float)) and b["interval"] > 0 else 5
+    user_code = clean(b.get("user_code"), 20)
     p = {
         "device_code": code,
-        "user_code": clean(b.get("user_code"), 20) or None,
+        "user_code": user_code if USER_CODE_RE.match(user_code) else None,
         "link": link,
         "has_code_in_link": bool(safe_link(b.get("verification_uri_complete"))),
         "interval": min(float(interval), 60.0),
@@ -160,19 +179,49 @@ def _start(ctx: Ctx) -> Dict[str, Any]:
     return p
 
 
+def _busy_creating(e: ApiError) -> bool:
+    """429 with limit ``device_pending`` and a wait of a second or two: another link from this address was being made."""
+    limit = e.error.get("limit") if isinstance(e.error.get("limit"), dict) else {}
+    return e.status == 429 and limit.get("name") == "device_pending" and e.retry_after is not None and e.retry_after <= 2
+
+
+def _ask(p: Dict[str, Any]) -> str:
+    code = p.get("user_code")
+    if not code:
+        return ASK_NO_CODE
+    if not p.get("has_code_in_link"):
+        return f"Open the link, enter the code {code} and press Approve. New here? Sign up on the same page."
+    return ASK.format(code=code)
+
+
 def _needs_person(ctx: Ctx, p: Dict[str, Any], note: str = "") -> Exit:
     r = Result(status="needs_person", exit=NEEDS_PERSON, next=list(ctx.self_cmd))
-    ask = ASK
-    if not p.get("has_code_in_link") and p.get("user_code"):
-        ask = f"Open the link, enter the code {p['user_code']} and press Approve. New here? Sign up on the same page."
+    ask = _ask(p)
     left = max(0.0, float(p["expires_at"]) - time.time())
     r.add("status", "needs_person")
     if note:
         r.add("note", note)
-    r.add("ask", ask).add_raw("link", p["link"]).add("expires_in", minutes(left))
+    r.add("ask", ask).add_raw("link", p["link"])
+    if p.get("user_code"):
+        r.add_raw("code", p["user_code"])
+    r.add("expires_in", minutes(left))
     r.person = {"ask": ask, "link": p["link"]}
+    if p.get("user_code"):
+        r.person["code"] = p["user_code"]
     r.data = {"expires_in": int(left)}
     return Exit(r)
+
+
+def off(ctx: Ctx, e: ApiError) -> Exit:
+    """503 management_api_off from a sign-in route: link sign-in is off, with the API's own step for the person.
+
+    The API answers it in two cases: link sign-in alone is off (its step is the Keys page: a management key in
+    C2_API_KEY works, and c2 says so), or the whole management API is off (its step is the console: no key helps
+    until it is back, so the API's words stand alone)."""
+    person = (e.error.get("next") or {}).get("person") if isinstance(e.error.get("next"), dict) else None
+    link = str((person or {}).get("link") or "") if isinstance(person, dict) else ""
+    keys_page = urlsplit(link).path.rstrip("/").endswith("/cloud/keys")
+    return ctx.api_failure(e, hint=OFF_HINT if keys_page else None)
 
 
 def _denied(ctx: Ctx, err: ApiError) -> Exit:
@@ -208,6 +257,15 @@ def _someone_else_saved(ctx: Ctx) -> Optional[str]:
 
 
 def sign_in(ctx: Ctx) -> str:
+    try:
+        return _sign_in(ctx)
+    except ApiError as e:
+        if e.code == "management_api_off":
+            raise off(ctx, e) from None
+        raise
+
+
+def _sign_in(ctx: Ctx) -> str:
     if ctx.signed_in_once:
         raise fail("invalid_api_key", "The key from sign-in was refused right away.", next=["guide", "auth"])
     ctx.signed_in_once = True
@@ -270,8 +328,8 @@ def _poll_at_terminal(ctx: Ctx, p: Dict[str, Any]) -> str:
     pr = ctx.printer
     pr.progress("Sign in to Cerebellum Cloud: open this link and press Approve.")
     pr.progress(f"  {p['link']}")
-    if not p.get("has_code_in_link") and p.get("user_code"):
-        pr.progress(f"  Code: {p['user_code']}")
+    if p.get("user_code"):
+        pr.progress(f"  Code: {p['user_code']} (if the page asks for it)")
     pr.progress(f"Waiting for the approval (the link expires in {minutes(p['expires_at'] - time.time())}; Ctrl-C to stop)...")
     interval = float(p["interval"])
     # The person has until the link expires, however long that is next to the command's own budget; once they

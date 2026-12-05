@@ -213,7 +213,7 @@ class Agents(unittest.TestCase):
     def test_detection(self) -> None:
         cases = {
             "claude-code": {"CLAUDECODE": "1"}, "cursor": {"CURSOR_AGENT": "1"}, "gemini-cli": {"GEMINI_CLI": "1"},
-            "codex": {"CODEX_SANDBOX": "seatbelt"}, "opencode": {"OPENCODE": "1"}, "copilot-cli": {"COPILOT_MODEL": "x"},
+            "codex": {"CODEX_SANDBOX": "seatbelt"}, "opencode": {"OPENCODE": "1"}, "copilot": {"COPILOT_MODEL": "x"},
             "augment": {"AUGMENT_AGENT": "1"}, "replit": {"REPL_ID": "x"}, "my-agent": {"AI_AGENT": "My Agent!"},
             "ci": {"CI": "true"},
         }
@@ -222,6 +222,33 @@ class Agents(unittest.TestCase):
                 self.assertEqual(agent.detect_agent(env), want)
         self.assertIsNone(agent.detect_agent({}))
         self.assertIsNone(agent.detect_agent({"CLAUDECODE": "0", "CI": "false"}))
+
+    def test_slugs_are_the_apis_list(self) -> None:
+        # tests/agent_slugs.txt is a copy of the API's list (see its first lines); c2 sends no other agent name
+        path = os.path.join(os.path.dirname(__file__), "agent_slugs.txt")
+        with open(path, encoding="utf-8") as f:
+            listed = [ln.strip() for ln in f if ln.strip() and not ln.startswith("#")]
+        self.assertEqual(list(agent.AGENT_SLUGS), listed)
+        for var, value, _ in agent._RULES:
+            with self.subTest(var=var):
+                self.assertIn(agent.known_agent(agent.detect_agent({var: value or "1"})), listed)
+        for generic in ("AI_AGENT", "AGENT"):
+            for raw, want in (("Claude Code", "claude-code"), ("copilot-cli", "copilot"), ("GOOSE", "goose"), ("amp", "amp"),
+                              ("Gemini", "gemini-cli"), ("aider", "aider"), ("my own bot", None), ("", None)):
+                with self.subTest(var=generic, raw=raw):
+                    self.assertEqual(agent.known_agent(agent.detect_agent({generic: raw})), want)
+        # an agent the API doesn't know still means no prompts, but nothing is sent for it
+        self.assertEqual(agent.detect_agent({"AI_AGENT": "my own bot"}), "my-own-bot")
+        self.assertNotIn("agent:", agent.user_agent("my-own-bot"))
+        self.assertTrue(agent.user_agent("copilot-cli").endswith("; agent: copilot)"))
+
+    def test_device_name_is_reduced_as_the_api_reduces_it(self) -> None:
+        cases = {"Sahils-MacBook-Pro.local": "Sahils-MacBook-Pro.local", "my box (work)": "myboxwork",
+                 "ｆｕｌｌ-width": "full-width", "-._edge_.-": "edge", "a" * 60: "a" * 40, "日本": None, "": None,
+                 "ok\nnext: x": "oknextx"}
+        for raw, want in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(agent.device_token(raw), want)
 
     def test_user_agent_is_read_by_the_servers_pattern(self) -> None:
         import re

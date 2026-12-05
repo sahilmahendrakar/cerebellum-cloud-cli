@@ -154,30 +154,12 @@ def resolve(nxt: Any, self_cmd: Cmd, fallback: Optional[Cmd] = None,
 
 
 # Fallback commands for error codes whose API answer carries only a hint (or nothing c2 can map).
-def other_name(name: str) -> str:
-    """A concrete name to try when ``name`` is taken: NAME-2 (NAME-3 after NAME-2, and so on). The API decides."""
-    m = re.match(r"^(.*)-(\d{1,6})$", name)
-    stem, n = (m.group(1), int(m.group(2)) + 1) if m else (name, 2)
-    suffix = f"-{n}"
-    return stem[: 63 - len(suffix)].rstrip("-._") + suffix
-
-
-_TAKEN_RE = re.compile(r"\bcalled ([a-z0-9](?:[a-z0-9._-]{0,61}[a-z0-9])?)\b")
-
-
-def taken_name(model: Optional[str], message: str) -> Optional[str]:
-    """The name a name_taken answer is about: --name when the user gave one, else the one its message names
-    (the answer has no field for it), only if it is a valid name."""
-    if model and SLUG_RE.match(model):
-        return model
-    m = _TAKEN_RE.search(message or "")
-    return m.group(1) if m else None
-
-
-def fallback_for(code: str, self_cmd: Cmd, model: Optional[str] = None, source: Optional[str] = None, message: str = "") -> Cmd:
+def fallback_for(code: str, self_cmd: Cmd, model: Optional[str] = None, source: Optional[str] = None,
+                 suggested: Any = None) -> Cmd:
     if code == "name_taken":
-        name = taken_name(model, message)
-        return ["deploy", source, "--name", other_name(name)] if source and name else ["status"]
+        # the API's suggested_name: a name free when it answered (c2 keeps no copy of the naming rule)
+        name = valid_name(suggested)
+        return ["deploy", source, "--name", name] if source and name else ["status"]
     if code in ("model_not_found",):
         return ["status"]
     if code in ("not_deployable", "deploy_failed", "capacity", "server_error", "busy", "rate_limit_exceeded",

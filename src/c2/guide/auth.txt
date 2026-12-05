@@ -4,13 +4,18 @@ Signing in by link
   Any command that needs a key starts sign-in by itself (or run `c2 login`).
   An agent, or a run with no terminal, gets a link and exit 3:
     status: needs_person
-    ask: Open the link and press Approve. New here? Sign up on the same page.
-    link: https://www.cerebellumlabs.ai/cloud/device?code=WDJB-MJHT
+    ask: Open the link and press Approve. If the page asks for a code, it
+      is WDJB-MJHT. New here? Sign up on the same page.   (one line)
+    link: https://www.cerebellumlabs.ai/cloud/device/?code=WDJB-MJHT
+    code: WDJB-MJHT
     expires_in: 10 min
-  Give the person the link and that sentence. Once they say it is approved,
-  run the same command again: it collects the key and carries on. If the link
-  expires, the next run prints a new one. A person at a terminal sees the link
-  and c2 waits for the approval in the same run.
+  Give the person the link and that sentence as printed: opened from another
+  network (you run in the cloud, they use a phone), the page asks them to
+  type the code. Once they say it is approved, run the same command again: it
+  collects the key, says which account it signed in as, and carries on. If
+  the link expires, the next run prints a new one. A person at a terminal
+  sees the link and code, and c2 waits for the approval in the same run.
+  If sign-in by link is off (management_api_off), use C2_API_KEY (below).
 
 What the key can do
   The sign-in key is a management key (cb_mk_): deploy, delete, read usage

@@ -19,8 +19,9 @@ nothing else. `pip install cerebellum-cloud` installs the same tool.
 ```console
 $ c2 deploy acme/receipts-9b
 status: needs_person
-ask: Open the link and press Approve. New here? Sign up on the same page.
-link: https://www.cerebellumlabs.ai/cloud/device?code=BHMF-KJJR
+ask: Open the link and press Approve. If the page asks for a code, it is BHMF-KJJR. New here? Sign up on the same page.
+link: https://www.cerebellumlabs.ai/cloud/device/?code=BHMF-KJJR
+code: BHMF-KJJR
 expires_in: 10 min
 next: c2 deploy acme/receipts-9b
 ```
@@ -83,9 +84,14 @@ download links. Deploying from a local folder isn't supported yet. Every command
 
 ## Sign-in is a link a person approves
 
-When a command needs a key and there is none, c2 asks the API for a sign-in link, prints it with `ask:` and
-`link:`, and exits 3. A person opens the link and presses Approve; running the same command again collects the key
-and carries on. At a terminal, c2 waits for the approval in the same run instead.
+When a command needs a key and there is none, c2 asks the API for a sign-in link, prints it with `ask:`, `link:`
+and `code:`, and exits 3. A person opens the link and presses Approve; running the same command again collects the
+key and carries on, and says on stderr which account it signed in as. At a terminal, c2 waits for the approval in
+the same run instead.
+
+When the link is opened from another network than the one c2 runs on (an agent in the cloud, a phone), the page asks
+the person to type the code, so a link passed on to someone else can't be approved by them alone. That is why the
+`ask:` sentence carries the code too: pass it on as is.
 
 The key is a management key (`cb_mk_`). It is saved in `~/.config/c2/credentials.json` (`%APPDATA%\c2` on Windows,
 or `C2_CONFIG_DIR`), readable by your user only, tied to the API URL it came from, and never printed. `c2 whoami`

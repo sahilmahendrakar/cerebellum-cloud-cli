@@ -7,6 +7,7 @@ import re
 import shutil
 import socket
 import sys
+import unicodedata
 from typing import Mapping, Optional
 
 from c2 import __version__
@@ -31,12 +32,21 @@ _RULES = (
     ("CODEX_THREAD_ID", None, "codex"),
     ("OPENCODE", "1", "opencode"),
     ("OPENCODE_CLIENT", None, "opencode"),
-    ("COPILOT_MODEL", None, "copilot-cli"),
-    ("COPILOT_ALLOW_ALL", None, "copilot-cli"),
-    ("COPILOT_GITHUB_TOKEN", None, "copilot-cli"),
+    ("COPILOT_MODEL", None, "copilot"),
+    ("COPILOT_ALLOW_ALL", None, "copilot"),
+    ("COPILOT_GITHUB_TOKEN", None, "copilot"),
     ("AUGMENT_AGENT", None, "augment"),
     ("REPL_ID", None, "replit"),
 )
+
+# The agents the API knows, by the slug it takes in POST /v1/auth/device (``agent``) and reads from the User-Agent: the
+# list in the API's OpenAPI document (DeviceSignInRequest.agent). The API shows a known agent under its own display
+# name and drops anything else, so c2 sends only these. tests/agent_slugs.txt is the copy a test compares with.
+AGENT_SLUGS = ("claude-code", "codex", "cursor", "gemini-cli", "opencode", "copilot", "aider", "amp", "cline", "windsurf",
+               "augment", "replit", "goose", "ci")
+# Other spellings of the same agents (the API reads them the same way).
+_SLUG_ALIASES = {"copilot-cli": "copilot", "github-copilot": "copilot", "gemini": "gemini-cli", "claude": "claude-code",
+                 "codex-cli": "codex", "augment-agent": "augment"}
 
 _NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -46,8 +56,19 @@ def _name(raw: str) -> Optional[str]:
     return n or None
 
 
+def known_agent(name: Optional[str]) -> Optional[str]:
+    """The API's slug for an agent name (``Claude Code``, ``copilot-cli`` -> ``claude-code``, ``copilot``), or None
+    when the API doesn't know it. What c2 sends as ``agent`` and in the User-Agent."""
+    if not name:
+        return None
+    k = re.sub(r"[\s_]+", "-", unicodedata.normalize("NFKC", name).strip().lower())[:40]
+    k = _SLUG_ALIASES.get(k, k)
+    return k if k in AGENT_SLUGS else None
+
+
 def detect_agent(env: Mapping[str, str]) -> Optional[str]:
-    """The agent's short name, ``ci`` in CI, or None for a person at a terminal."""
+    """The agent's slug (``known_agent``), a tidied name for one the API doesn't know (``AI_AGENT=My Agent`` ->
+    ``my-agent``), ``ci`` in CI, or None for a person at a terminal. Any agent means no prompts and no waiting."""
     for var, value, name in _RULES:
         v = env.get(var, "")
         if v and v not in ("0", "false") and (value is None or v == value):
@@ -55,7 +76,7 @@ def detect_agent(env: Mapping[str, str]) -> Optional[str]:
     for var in ("AI_AGENT", "AGENT"):
         v = env.get(var, "")
         if v and v not in ("0", "false"):
-            return _name(v) or "agent"
+            return known_agent(v) or _name(v) or "agent"
     if env.get("CI", "").lower() in ("1", "true", "yes"):
         return "ci"
     return None
@@ -66,20 +87,28 @@ def os_name() -> str:
 
 
 def user_agent(agent: Optional[str]) -> str:
-    """``c2-cli/0.1.0 (python 3.13; linux; agent: claude-code)``. The server reads the name after ``agent:``."""
+    """``c2-cli/0.1.0 (python 3.13; linux; agent: claude-code)``. The server reads the name after ``agent:``; only a
+    slug it knows is sent."""
     py = f"{sys.version_info[0]}.{sys.version_info[1]}"
-    tail = f"; agent: {agent}" if agent else ""
+    slug = known_agent(agent)
+    tail = f"; agent: {slug}" if slug else ""
     return f"c2-cli/{__version__} (python {py}; {os_name()}{tail})"
 
 
+def device_token(raw: str) -> Optional[str]:
+    """A name reduced as the API reduces ``device_name``: NFKC, then only letters, digits and ``. _ -`` (anything else
+    dropped), at most 40, no ``. _ -`` at either end. Sent already in that form, so the approve page shows what c2
+    sent."""
+    t = re.sub(r"[^A-Za-z0-9._-]", "", unicodedata.normalize("NFKC", raw))[:40]
+    return re.sub(r"^[._-]+|[._-]+$", "", t) or None
+
+
 def device_name() -> Optional[str]:
-    """This machine's name for the approve page: printable, at most 64 characters (the server cleans it again)."""
+    """This machine's name for the approve page (``sahils-mbp.local``)."""
     try:
-        raw = socket.gethostname()
+        return device_token(socket.gethostname())
     except OSError:
         return None
-    n = re.sub(r"[^A-Za-z0-9._ -]+", "", raw).strip()[:64]
-    return n or None
 
 
 def _in_uv_cache(path: str) -> bool:
