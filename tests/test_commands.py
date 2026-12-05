@@ -130,7 +130,14 @@ class Deploy(Signed):
         self.assertContract(r)
         self.assertEqual(r.field("status"), "waitlisted")
         self.assertIn("waitlist", r.field("hint") or "")
+        self.assertEqual(r.field("note"), "Nothing can be run for this model now. It deploys when capacity opens, and that takes time; "
+                                          "c2 status shows when it changes.")
         self.assertEqual(r.next, "c2 status waitlist-9b")
+        self.run_c2("deploy", "acme/mistral-review")
+        r = self.run_c2("deploy", "acme/mistral-review", "--request-review")
+        self.assertEqual((r.code, r.field("status"), r.next), (0, "requested", "c2 status mistral-review"))
+        self.assertTrue((r.field("note") or "").startswith("Nothing can be run for this model now. Cerebellum reviews it by hand"))
+        self.assertNotRegex(r.out, r"\d+\s*(hours?|days?|minutes?)")  # no timing promise
 
     def test_paused_needs_a_person(self) -> None:
         m = self.stub.add_model("receipts-9b", "acme/receipts-9b")

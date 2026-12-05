@@ -217,8 +217,8 @@ def guide(topic: Optional[str], printer: Printer) -> Result:
     text = text.replace("{version}", __version__).rstrip("\n")
     r = Result(status="done", data={"topic": name, "text": text})
     order = ["overview", "deploy", "call", "errors", "auth"]
-    nxt = order[(order.index(name) + 1) % len(order)]
-    r.next = ["guide", nxt] if nxt != "overview" else ["guide"]
+    # the pages in order, then out of the guide: the last page doesn't lead back to the first
+    r.next = ["guide", order[order.index(name) + 1]] if name != order[-1] else ["status"]
     if not printer.json_mode:
         r.lines = []
         # the guide is c2's own text; its example lines are indented, so none can be taken for a next: line

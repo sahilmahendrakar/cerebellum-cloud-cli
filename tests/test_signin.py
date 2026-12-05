@@ -190,6 +190,7 @@ class SavedKeys(CliTest):
         self.assertEqual(r.code, 0)
         self.assertContract(r)
         self.assertEqual(r.field("revoked"), "yes")
+        self.assertEqual(r.next, "c2 --help")  # not c2 login: signing back in is not the obvious next step
         self.assertTrue(self.stub.keys[key]["revoked"])
         self.assertFalse(os.path.exists(os.path.join(self.cfg, "credentials.json")))
         r = self.c2("logout")

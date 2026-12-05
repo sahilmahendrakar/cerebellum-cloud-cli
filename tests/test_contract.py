@@ -64,6 +64,12 @@ class Contract(CliTest):
                 self.assertNotRegex(r.out.lower(), r"(wakes?|cold[- ]start)\D{0,30}\d+\s*(s|sec|seconds|min|minutes)\b")
         self.assertEqual(len(self.stub.requests), 0)
 
+    def test_guide_pages_lead_out_of_the_guide_and_say_when_to_stop(self) -> None:
+        nexts = {t: self.c2("guide", *([t] if t else [])).next for t in ("", "deploy", "call", "errors", "auth")}
+        self.assertEqual(nexts, {"": "c2 guide deploy", "deploy": "c2 guide call", "call": "c2 guide errors", "errors": "c2 guide auth",
+                                 "auth": "c2 status"})
+        self.assertIn("Stop following next: once the task you were given is done.", self.c2("guide").out)
+
     def test_guide_lists_every_documented_error_code(self) -> None:
         errors = self.c2("guide", "errors").out
         for code in ("insufficient_credits", "name_taken", "repo_not_found", "not_deployable", "needs_review", "capacity",

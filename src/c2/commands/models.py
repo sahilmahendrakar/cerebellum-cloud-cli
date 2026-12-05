@@ -16,6 +16,13 @@ from c2.text import safe_code
 
 MOVING = ("inspecting", "importing", "deploying")
 REVIEW_ASK = "Ask the person whether to submit this model for review."
+# States that wait on Cerebellum, not on the caller: nothing to run until they change (and no timing is promised).
+WAITING_NOTE = {
+    "requested": "Nothing can be run for this model now. Cerebellum reviews it by hand, and that takes time; "
+                 "c2 status shows when it changes.",
+    "waitlisted": "Nothing can be run for this model now. It deploys when capacity opens, and that takes time; "
+                  "c2 status shows when it changes.",
+}
 DEFAULT_WAIT_MIN = 15.0
 
 
@@ -114,6 +121,8 @@ def outcome(ctx: Ctx, r: Result, m: Dict[str, Any], source: Optional[Source], *,
         r.next = submit or ["status", name]
         return
     step = ctx.step_for(api_next, status, ["status", name])
+    if status in WAITING_NOTE:
+        r.add("note", WAITING_NOTE[status])
     if status == "paused" and step.kind != "person":
         step.cmd = wait_cmd if step.cmd and "--wait" in step.cmd else ["status", name]
     elif step.kind != "person":

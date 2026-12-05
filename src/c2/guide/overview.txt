@@ -11,6 +11,7 @@ The five commands
 
 Rules
   1. Every output ends with one `next:` line. Run it, unless it needs a person.
+     Stop following next: once the task you were given is done.
   2. Running a command again is always safe: it resumes, it never duplicates.
      After a timeout, a killed command or an error, run the same line again.
   3. Commands return within 50 seconds. `--wait` stays longer (15 minutes by

@@ -300,7 +300,7 @@ def _poll_at_terminal(ctx: Ctx, p: Dict[str, Any]) -> str:
 
 
 def logout(ctx: Ctx) -> Result:
-    r = Result(status="signed_out", next=["login"])
+    r = Result(status="signed_out", next=["--help"])
     entry = ctx.credentials.get(ctx.api)
     key = entry.get("api_key") if entry else None
     _drop_pending(ctx)
