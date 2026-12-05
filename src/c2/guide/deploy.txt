@@ -11,14 +11,15 @@ Sources
 
 What deploy prints
   detected, weights, engine, size, price, then status. The price is per 1M
-  tokens and charged only for requests: a deploy itself costs nothing.
+  tokens, charged only for requests: a deploy itself costs nothing, but it
+  starts only while the balance is above $0 (at $0: insufficient_credits).
   Check a source first, deploying nothing:  c2 inspect acme/receipts-9b
 
 Following a deploy
   c2 deploy returns once the API has read the model (within 50 seconds,
   usually well under), with what it found and `status: importing`. If the
   reading takes longer, it says `status: inspecting`. Either way, then:
-    c2 status receipts-9b --wait
+    c2 status receipts-9b --wait     (c2 deploy SOURCE --wait does both)
   It prints each step on stderr and stops when the model is ready (exit 0),
   failed (exit 1), needs a person (exit 3), or after 15 minutes (exit 4).
   Ctrl-C stops c2, never the deploy: a wait exits 4 ("The deploy
@@ -27,7 +28,6 @@ Following a deploy
   If your tool stops commands sooner (Claude Code: 10 minutes at most), pass
   --timeout 9 and give the command a 10-minute timeout, so c2 ends first and
   prints next:. If it is stopped anyway, run it again: the deploy carries on.
-  `c2 deploy SOURCE --wait` does both in one command.
 
 States
   inspecting, importing, deploying   moving on by themselves: wait
