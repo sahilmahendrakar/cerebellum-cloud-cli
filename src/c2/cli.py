@@ -23,6 +23,7 @@ from c2.text import clean
 
 TOPICS = ("deploy", "call", "errors", "auth")
 MAX_PROMPT_IN_NEXT = 200
+UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 
 class UsageError(Exception):
@@ -323,8 +324,9 @@ def _check_keys(a: argparse.Namespace) -> None:
             raise UsageError("keys", "c2 keys create needs --write FILE: a new key is written to a file, never printed.")
         return
     if a.action == "revoke" and a.arg and not a.write:
-        if not re.fullmatch(r"[0-9a-fA-F-]{8,64}", a.arg):
-            raise UsageError("keys", "c2 keys revoke takes a key id from c2 keys list.")
+        if not UUID_RE.fullmatch(a.arg):
+            raise UsageError("keys", "c2 keys revoke takes a whole key id from c2 keys list "
+                                     "(such as 0b6c4f9e-2d1a-4c3b-9e8f-7a6b5c4d3e2f).")
         return
     raise UsageError("keys", "Use c2 keys list, c2 keys create NAME --write FILE, or c2 keys revoke ID.")
 

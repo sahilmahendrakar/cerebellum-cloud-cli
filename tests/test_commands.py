@@ -485,6 +485,9 @@ class Usage(CliTest):
             (["frobnicate"], "c2 --help"),
             (["deploy", "acme/x", "--api-key", "cb_mk_x"], "c2 deploy --help"),
             (["status", "--wai"], "c2 status --help"),
+            (["keys", "revoke", "0b6c4f9e"], "c2 keys --help"),  # a prefix is not an id
+            (["keys", "revoke", "0b6c4f9e-2d1a-4c3b-9e8f-7a6b5c4d3e2f0"], "c2 keys --help"),
+            (["keys", "revoke", "../account"], "c2 keys --help"),
         ]
         for args, nxt in cases:
             with self.subTest(args=args):
