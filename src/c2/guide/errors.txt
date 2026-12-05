@@ -1,0 +1,47 @@
+c2 {version} guide: errors
+
+A failure prints `error: CODE`, `message:` and one `next:` line. With `ask:`
+and `link:` it needs a person (exit 3). Branch on the code, never the message.
+
+Sign-in and keys
+  not_signed_in, invalid_api_key   run next: (it signs in again by link)
+  key_scope            an inference key on a management command: unset
+                       C2_API_KEY or replace it with a management key
+  login_pending        the person hasn't approved yet: give them the link again
+  login_expired        the link expired: next: prints a new one
+  login_denied         the person pressed Deny: ask before trying again
+  key_limit            too many active keys: revoke one (c2 keys list, revoke)
+
+Deploying
+  repo_not_found       wrong name, or private: the person connects Hugging Face
+  not_deployable       blocker: lines name what to change in the model's files
+  needs_review         ask the person, then next: submits it for review
+  name_taken           another source has this name: add --name OTHER
+  model_limit          a free account runs one model: delete one, or credits
+  insufficient_credits the person adds credits at the link
+  capacity             full for now: run the same command in a few hours
+  deploy_failed        the step: line names where; next: retries
+  model_not_found      wrong name: `c2 status` lists them
+
+Calling
+  model_not_ready      still deploying or waking: c2 status MODEL --wait
+  context_length_exceeded  shorten the prompt or lower max_tokens
+  rate_limit_exceeded  wait retry_after, then run it again
+  timeout              no answer in time; a sleeping model may be waking:
+                       run the same command again
+
+Network and the API
+  network_error        no connection: check the network, HTTPS_PROXY
+  tls_error            set SSL_CERT_FILE to the proxy's CA bundle
+  bad_response         the API answered something c2 can't read: run again
+  server_error, busy   run the same command again; quote request_id if it lasts
+  management_api_off   the API is switched off for now: try later
+
+Local files
+  file_tracked         git tracks that file: untrack it or pick another file
+  unsafe_file          the file is a symlink or not a regular text file
+  credentials_unwritable  fix the config folder, or set C2_CONFIG_DIR
+
+Something else
+  Run the `next:` line. If it fails the same way twice, stop and show the
+  person the error: and request_id: lines.

@@ -1,0 +1,46 @@
+c2 {version} guide: auth
+
+Signing in by link
+  Any command that needs a key starts sign-in by itself (or run `c2 login`).
+  An agent, or a run with no terminal, gets a link and exit 3:
+    status: needs_person
+    ask: Open the link and press Approve. New here? Sign up on the same page.
+    link: https://www.cerebellumlabs.ai/cloud/device?code=WDJB-MJHT
+    expires_in: 10 min
+  Give the person the link and that sentence. Once they say it is approved,
+  run the same command again: it collects the key and carries on. If the link
+  expires, the next run prints a new one. A person at a terminal sees the link
+  and c2 waits for the approval in the same run.
+
+What the key can do
+  The sign-in key is a management key (cb_mk_): deploy, delete, read usage
+  and logs, make inference keys, and spend the prepaid balance. It can't add
+  a payment method or change the sign-in. It expires: c2 whoami shows when.
+
+Where keys live
+  The sign-in key:  ~/.config/c2/credentials.json (%APPDATA%\c2 on Windows,
+  or C2_CONFIG_DIR), readable by this user only. It is tied to the API URL it
+  came from and is never sent anywhere else.
+  App keys: `c2 env MODEL --write .env` and `c2 keys create NAME --write FILE`
+  write an inference key (cb_sk_) into the file and never print it.
+
+Never in chat
+  Don't ask a person for a key, print one, or put one in a command line.
+  No c2 flag takes a key. If a key shows up in a transcript, revoke it.
+
+CI and cloud agents
+  A person makes a management key on the Keys page ("Can deploy and delete
+  models") and stores it as the secret C2_API_KEY. C2_API_KEY wins over a
+  saved sign-in and is never saved. An inference key in C2_API_KEY can run
+  status, invoke and env (without --write), but not deploy.
+
+Checking and signing out
+  c2 whoami       account, balance, key kind and expiry, Hugging Face link
+  c2 logout       revokes the saved key and removes it from this machine
+  Revoke any key on the Keys page of the console.
+
+Settings
+  C2_API_KEY      a key to use instead of the saved sign-in
+  C2_API_URL      another API (https only; http only for localhost)
+  C2_CONFIG_DIR   where credentials.json lives
+  C2_DEBUG=1      method, path, status, request id and timing on stderr

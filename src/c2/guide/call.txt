@@ -1,0 +1,47 @@
+c2 {version} guide: call
+
+The endpoint is OpenAI-compatible. `c2 env MODEL --write .env` puts three
+variables in the app's .env, the key included, without showing the key:
+  CEREBELLUM_API_KEY    an inference key (cb_sk_...), can only call models
+  CEREBELLUM_BASE_URL   the API base URL, ending in /v1
+  CEREBELLUM_MODEL      the model's name
+
+Python (pip install openai)
+  import os
+  from openai import OpenAI
+  client = OpenAI(api_key=os.environ["CEREBELLUM_API_KEY"],
+                  base_url=os.environ["CEREBELLUM_BASE_URL"], timeout=300)
+  r = client.chat.completions.create(model=os.environ["CEREBELLUM_MODEL"],
+      messages=[{"role": "user", "content": "Read this receipt."}])
+  print(r.choices[0].message.content)
+
+JavaScript (npm install openai)
+  import OpenAI from "openai";
+  const client = new OpenAI({ apiKey: process.env.CEREBELLUM_API_KEY,
+    baseURL: process.env.CEREBELLUM_BASE_URL, timeout: 300_000 });
+  const r = await client.chat.completions.create({
+    model: process.env.CEREBELLUM_MODEL,
+    messages: [{ role: "user", content: "Read this receipt." }] });
+
+curl
+  curl "$CEREBELLUM_BASE_URL/chat/completions" \
+    -H "Authorization: Bearer $CEREBELLUM_API_KEY" \
+    -H "Content-Type: application/json" \
+    -d '{"model": "'"$CEREBELLUM_MODEL"'", "messages": [{"role": "user", "content": "Hi"}]}'
+
+Cold starts
+  A model that has been idle sleeps, and the first request waits while it
+  wakes. `c2 status MODEL` prints `cold_start:` in Cerebellum's own words.
+  Set a client timeout of at least 5 minutes, and retry on 503 after
+  `retry_after_s`.
+
+Limits and features
+  `c2 status MODEL` prints context_length (prompt plus answer, in tokens),
+  price, and features: tool calling (OpenAI `tools`), image input, thinking
+  (reasoning comes apart from the answer, in `reasoning_content`).
+  A request over the context length fails with context_length_exceeded.
+
+Checking
+  c2 invoke MODEL "Say hello"        one request: answer, tokens, cost
+  c2 logs MODEL --errors             failed requests and their error codes
+  c2 usage                           requests, tokens and spend per model

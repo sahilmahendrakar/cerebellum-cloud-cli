@@ -1,0 +1,49 @@
+c2 {version} guide: deploy
+
+Sources
+  c2 deploy acme/receipts-9b                    a Hugging Face repo
+  c2 deploy acme/receipts-9b@v2                 a branch, tag or commit
+  c2 deploy https://huggingface.co/acme/receipts-9b
+  c2 deploy "https://bucket.example.com/m.safetensors?X-Amz-..." --name receipts
+                                                signed https links need --name
+  A local folder isn't supported yet: push it to a Hugging Face repo first.
+  The model's name defaults to the repo's name; --name picks another.
+
+What deploy prints
+  detected, weights, engine, size, price, then status. The price is per 1M
+  tokens and charged only for requests: a deploy itself costs nothing.
+  Check a source first, deploying nothing:  c2 inspect acme/receipts-9b
+
+Following a deploy
+  c2 deploy returns at once with `status: importing`. Then:
+    c2 status receipts-9b --wait
+  It prints each step on stderr and stops when the model is ready (exit 0),
+  failed (exit 1), needs a person (exit 3), or after 15 minutes (exit 4).
+  In Claude Code, give that command a 10-minute timeout. If it is stopped,
+  run it again: the deploy carries on at Cerebellum either way.
+  `c2 deploy SOURCE --wait` does both in one command.
+
+States
+  inspecting, importing, deploying   moving on by themselves: wait
+  ready                              call it: c2 invoke, then c2 env
+  failed                             error: names the code; next: retries
+  needs_review                       can't deploy at once. Ask the person,
+                                     then: c2 deploy SOURCE --request-review
+  requested                          submitted; Cerebellum emails the person
+  waitlisted                         deploys when capacity opens; nothing to do
+  paused                             out of credits or held: give the person
+                                     the link it prints
+
+Private or gated repos
+  The deploy exits 3 with a link to connect Hugging Face. After the person
+  connects it, run the same deploy again. Ahead of time: c2 link huggingface.
+
+Running it again
+  The same source and name return the model that exists: never a second one.
+  After `failed`, the same command retries. Another source under a taken
+  name answers name_taken: pick a name with --name.
+
+Listing and deleting
+  c2 status                 every model, its status, size and price
+  c2 delete receipts-9b     prints what would go; add --yes to delete
+  Delete test models when you are done. A deleted model can be deployed again.
