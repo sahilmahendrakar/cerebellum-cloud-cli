@@ -50,6 +50,14 @@ def deploy_cmd(source: str, name: Optional[str], review: bool = False) -> List[s
     return cmd
 
 
+_SOURCE_RE = re.compile(r"^(hf:)?[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+(@[A-Za-z0-9._/-]+)?$|^https://[^\s]+$")
+
+
+def _source(value: object) -> Optional[str]:
+    """A source from the API's next call, only if it is a repo id or an https link (never an option or a path)."""
+    return value if isinstance(value, str) and len(value) <= 500 and _SOURCE_RE.match(value) else None
+
+
 def _model_from(path: str, prefix: str) -> Optional[str]:
     rest = path[len(prefix):]
     name = unquote(rest.split("/")[0]) if rest else ""
@@ -70,17 +78,17 @@ def command_for_call(call: Dict[str, Any]) -> Optional[Cmd]:
     if path == "/v1/models" and method == "GET":
         return ["status"]
     if path == "/v1/models" and method == "POST":
-        source = body.get("source")
-        if isinstance(source, str) and source:
-            name = body.get("name") if isinstance(body.get("name"), str) else None
+        source = _source(body.get("source"))
+        if source:
+            name = body.get("name") if isinstance(body.get("name"), str) and SLUG_RE.match(body["name"]) else None
             return deploy_cmd(source, name, body.get("request_review") is True)
         return None
     if path.startswith("/v1/models/") and method == "DELETE":
         name = _model_from(path, "/v1/models/")
         return ["delete", name, "--yes"] if name else None
     if path == "/v1/inspect" and method == "POST":
-        source = body.get("source")
-        return ["inspect", source] if isinstance(source, str) and source else None
+        source = _source(body.get("source"))
+        return ["inspect", source] if source else None
     if path == "/v1/chat/completions" and method == "POST":
         model = body.get("model")
         return ["invoke", model, "Say hello"] if isinstance(model, str) and SLUG_RE.match(model) else None
