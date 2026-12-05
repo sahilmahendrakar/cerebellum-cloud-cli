@@ -70,6 +70,12 @@ class Contract(CliTest):
                      "rate_limit_exceeded", "invalid_api_key", "key_scope", "model_not_found"):
             self.assertIn(code, errors)
 
+    def test_guide_says_only_a_person_revokes_management_keys(self) -> None:
+        text = self.c2("guide", "errors").out
+        block = text[text.index("  key_limit"):text.index("Deploying")]
+        self.assertIn("management keys", block)
+        self.assertIn("Only a person can revoke one, on the Keys page", block)
+
     def test_version(self) -> None:
         r = self.c2("--version")
         self.assertEqual(r.code, 0)

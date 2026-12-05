@@ -10,7 +10,11 @@ Sign-in and keys
   login_pending        the person hasn't approved yet: give them the link again
   login_expired        the link expired: next: prints a new one
   login_denied         the person pressed Deny: ask before trying again
-  key_limit            too many active keys: revoke one (c2 keys list, revoke)
+  key_limit            at sign-in: the account has too many management keys.
+                       Only a person can revoke one, on the Keys page (the
+                       link it prints); then run the same command again.
+                       From c2 env/keys create: too many inference keys;
+                       c2 keys list shows them, c2 keys revoke ID removes one
 
 Deploying
   repo_not_found       wrong name, or private: the person connects Hugging Face
