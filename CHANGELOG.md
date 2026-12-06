@@ -3,7 +3,14 @@
 All notable changes to c2 are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
-## 0.1.0 - unreleased
+## Unreleased
+
+### Changed
+
+- When an agent's sandbox blocks the network (the connection fails with `PermissionError`, as in Codex's default
+  sandbox), `network_error` now says so and asks to allow network access, and c2 no longer retries it.
+
+## 0.1.0 - 2026-12-06
 
 ### Added
 

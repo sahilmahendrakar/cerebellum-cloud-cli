@@ -295,6 +295,30 @@ class Config(unittest.TestCase):
         self.assertEqual(config.config_dir({"C2_CONFIG_DIR": "/tmp/x"}), os.path.abspath("/tmp/x"))
         self.assertEqual(config.config_dir({"XDG_CONFIG_HOME": "/tmp/xdg"}), os.path.join(os.path.abspath("/tmp/xdg"), "c2"))
 
+class NetErrors(unittest.TestCase):
+    """How a failed connection is explained (http._net_error)."""
+
+    def test_a_sandbox_without_network_is_named(self) -> None:
+        import urllib.error
+
+        from c2 import http
+
+        e = http._net_error(urllib.error.URLError(PermissionError(1, "Operation not permitted")))
+        self.assertEqual(e.code, "network_error")
+        self.assertIn("sandbox", e.message)
+        self.assertIn("allow network access", e.message)
+        self.assertFalse(e.retryable)  # waiting does not lift a sandbox: no retry loop
+
+    def test_a_refused_connection_stays_retryable(self) -> None:
+        import urllib.error
+
+        from c2 import http
+
+        e = http._net_error(urllib.error.URLError(ConnectionRefusedError(111, "Connection refused")))
+        self.assertEqual(e.code, "network_error")
+        self.assertNotIn("sandbox", e.message)
+        self.assertTrue(e.retryable)
+
 
 if __name__ == "__main__":
     unittest.main()
