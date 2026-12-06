@@ -44,10 +44,17 @@ class Run:
         return json.loads(self.out)
 
 
+def os_env() -> Dict[str, str]:
+    """The variables the operating system needs and nothing else. On Windows, Python 3.13's
+    ssl.create_default_context fails once SYSTEMROOT is gone (CI saw "[SSL] unknown error"), so tests that clear
+    the environment in process start from this too."""
+    keep = ("PATH", "SYSTEMROOT", "SystemRoot", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "COMSPEC", "PATHEXT", "WINDIR")
+    return {k: os.environ[k] for k in keep if k in os.environ}
+
+
 def clean_env(**extra: str) -> Dict[str, str]:
     """Only what a process needs: no agent markers, proxies or keys from the machine running the tests."""
-    keep = ("PATH", "SYSTEMROOT", "SystemRoot", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "COMSPEC", "PATHEXT", "WINDIR")
-    env = {k: os.environ[k] for k in keep if k in os.environ}
+    env = os_env()
     env["PYTHONPATH"] = SRC
     env["PYTHONIOENCODING"] = "utf-8"
     env.update(extra)

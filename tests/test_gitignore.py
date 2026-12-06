@@ -184,6 +184,34 @@ class EnsureIgnored(unittest.TestCase):
         self.assertFalse(again.added)
         self.assertTrue(again.state.ignored)
 
+    def link(self, target: str) -> str:
+        link = os.path.join(tempfile.mkdtemp(prefix="c2-link-"), "repo")
+        self.addCleanup(shutil.rmtree, os.path.dirname(link), True)
+        try:
+            os.symlink(target, link, target_is_directory=True)
+        except (OSError, NotImplementedError) as e:  # Windows without the symlink privilege
+            self.skipTest(f"no symlinks here ({e})")
+        return link
+
+    def test_the_root_keeps_the_callers_spelling(self) -> None:
+        # git names the root with symlinks resolved (on macOS /private/var for /var) and, on Windows, with forward
+        # slashes and long names for 8.3 ones. c2 keeps the path the caller gave, so .gitignore isn't shown as a
+        # path that climbs out of the folder and back in.
+        os.makedirs(os.path.join(self.dir, "app"))
+        link = self.link(self.dir)
+        ig = dotenv.ensure_ignored(os.path.join(link, "app", ".env"), 1)
+        self.assertEqual((ig.line, ig.gitignore), ("/app/.env", os.path.join(link, ".gitignore")))
+        self.assertEqual(dotenv.git_root(os.path.join(link, "app", ".env")), (link, "app/.env"))
+
+    def test_a_link_into_the_repository_gets_gits_root(self) -> None:
+        # the folder above a link into a subfolder isn't the repository: git's own root is the answer
+        os.makedirs(os.path.join(self.dir, "app"))
+        link = self.link(os.path.join(self.dir, "app"))
+        top, rel = dotenv.git_root(os.path.join(link, ".env"))
+        self.assertEqual(rel, "app/.env")
+        self.assertTrue(os.path.samefile(top, self.dir))
+        self.assertNotEqual(os.path.normcase(top), os.path.normcase(os.path.dirname(link)))
+
     def test_git_failing_after_the_line_was_added_takes_it_out(self) -> None:
         real = dotenv.git_state
         calls = []
@@ -367,16 +395,16 @@ class WriteInARepo(CliTest):
 
     def test_special_characters_in_the_name_match_only_that_file(self) -> None:
         self.git("init", "-q")
-        names = ["my app.env", ".env ", "#.env", "!.env", "*.env", "a?[b].env"]
-        if POSIX:
-            names.append("back\\slash.env")
+        names = ["my app.env", ".env ", "#.env", "!.env", "[b].env"]
+        if POSIX:  # Windows forbids a backslash, * and ? in file names
+            names += ["back\\slash.env", "*.env", "a?[b].env"]
         for name in names:
             with self.subTest(name=name):
                 r = self.c2("keys", "create", "app", "--write", name)
                 self.assertEqual(r.code, 0, r.out + r.err)
                 self.assertTrue((r.field("gitignore") or "").startswith("added /"), r.out)
                 self.assertTrue(self.ignored(name), name)
-        for other in ("x.env", "my app.envx", "#.envx", "ab.env", ".env"):
+        for other in ("x.env", "my app.envx", "#.envx", "ab.env", "b.env", ".env"):
             self.assertFalse(self.ignored(other), other)
 
     @unittest.skipUnless(POSIX, "a newline in a file name")

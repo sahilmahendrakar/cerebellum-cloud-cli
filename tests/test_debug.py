@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from c2 import cli
 from c2.commands import account
+from tests.base import os_env
 
 KEY = "cb_mk_" + "Q" * 30
 
@@ -26,7 +27,7 @@ def _deep(n: int) -> None:
 class Debug(unittest.TestCase):
     def run_bug(self, debug: str) -> str:
         out, err = io.StringIO(), io.StringIO()
-        env = {"PATH": os.environ.get("PATH", ""), "CLAUDECODE": "1", "C2_DEBUG": debug, "C2_API_KEY": KEY,
+        env = {**os_env(), "CLAUDECODE": "1", "C2_DEBUG": debug, "C2_API_KEY": KEY,
                "C2_API_URL": "http://127.0.0.1:9/v1", "C2_CONFIG_DIR": "/nonexistent-c2-test"}
         with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(account, "whoami", lambda ctx: _deep(3)), \
                 redirect_stdout(out), redirect_stderr(err):

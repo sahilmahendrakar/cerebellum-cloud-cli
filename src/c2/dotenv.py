@@ -331,7 +331,25 @@ def git_root(path: str) -> Tuple[str, Optional[str]]:
         rel: Optional[str] = tops[1].decode("utf-8") + os.path.basename(path)
     except UnicodeDecodeError:
         rel = None
-    return top, rel
+    return _callers_spelling(directory, top, len([p for p in tops[1].split(b"/") if p])), rel
+
+
+def _callers_spelling(directory: str, top: str, depth: int) -> str:
+    """The root as the caller spells it. git names it its own way: forward slashes and the long name of a short
+    (8.3) folder name on Windows, symlinks resolved (/private/var for /var on macOS). Shown or compared with the
+    caller's paths, that spelling turns ``.gitignore`` into a path that climbs out of the folder and back in. So: the
+    folder ``depth`` levels above ``directory`` (from git's --show-prefix) when it is the same folder as git's root;
+    else git's root."""
+    native = os.path.normpath(top)
+    candidate = directory
+    for _ in range(depth):
+        candidate = os.path.dirname(candidate)
+    try:
+        if os.path.samefile(candidate, native):
+            return candidate
+    except OSError:
+        pass
+    return native
 
 
 def _read_gitignore(gi: str) -> Tuple[Optional[bytes], Optional[int]]:

@@ -21,6 +21,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
 from c2 import cli
+from tests.base import os_env
 from tests.fuzz_api import FuzzApi
 
 KEY = "cb_mk_AAAAAAAAAAAAAAAAAAAAAAAA"
@@ -51,7 +52,7 @@ class Fuzz(unittest.TestCase):
             tmp = tempfile.mkdtemp(prefix="c2-fuzz-")
             try:
                 for with_key in (True, False):
-                    env = {"PATH": os.environ.get("PATH", ""), "HOME": tmp, "C2_CONFIG_DIR": os.path.join(tmp, "cfg"), "C2_API_URL": api.url,
+                    env = {**os_env(), "HOME": tmp, "C2_CONFIG_DIR": os.path.join(tmp, "cfg"), "C2_API_URL": api.url,
                            "CLAUDECODE": "1", "C2_DEBUG": "1", "_C2_BUDGET_S": "6"}
                     if with_key:
                         env["C2_API_KEY"] = KEY
