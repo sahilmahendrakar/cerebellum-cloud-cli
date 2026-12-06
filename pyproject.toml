@@ -27,7 +27,7 @@ dependencies = []
 [project.urls]
 Homepage = "https://www.cerebellumlabs.ai/cloud/"
 Documentation = "https://www.cerebellumlabs.ai/cloud/docs/"
-Source = "https://github.com/cerebellumlabs/c2"
+Source = "https://github.com/sahilmahendrakar/c2"
 
 [project.scripts]
 c2 = "c2.cli:main"

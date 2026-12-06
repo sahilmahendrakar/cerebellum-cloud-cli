@@ -141,9 +141,9 @@ There are three ways in. Each one leads to `c2 guide`, the playbook that ships i
 
 - Nothing installed: tell the agent to run `uvx c2 guide`.
 - The skill, so an agent reaches for c2 by itself when a fine-tuned model needs an endpoint:
-  `npx skills add cerebellumlabs/c2 -g`, or `c2 skill install` without Node.
+  `npx skills add sahilmahendrakar/c2 -g`, or `c2 skill install` without Node.
 - The Claude Code plugin, which installs the same skill:
-  `claude plugin install cerebellum-cloud --marketplace cerebellumlabs/c2`.
+  `claude plugin install cerebellum-cloud --marketplace sahilmahendrakar/c2`.
 
 The guide is about 50 lines and covers the commands, the rules of the output, the exit codes and the steps that
 need a person. Topic pages: `c2 guide deploy`, `call`, `errors` and `auth`.
@@ -152,7 +152,7 @@ need a person. Topic pages: `c2 guide deploy`, `call`, `errors` and `auth`.
 GitHub Copilot, Amp, Cline); `--agent NAME` picks them, and `--project` puts it in the current repository for
 everyone who works on it. Running it again after upgrading c2 updates the skill, and it never replaces a file it
 didn't write. `c2 skill show` prints the skill. In a Claude Code session, the plugin installs with
-`/plugin install cerebellum-cloud --marketplace cerebellumlabs/c2`.
+`/plugin install cerebellum-cloud --marketplace sahilmahendrakar/c2`.
 
 The rules an agent follows:
 

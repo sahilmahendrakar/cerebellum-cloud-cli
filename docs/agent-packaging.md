@@ -51,7 +51,7 @@ install` reports those folders as `skipped` and leaves them to that tool.
 ## npx skills
 
 [The skills CLI](https://github.com/vercel-labs/skills) installs from a GitHub `owner/repo`
-(`npx skills add cerebellumlabs/c2 -g` for every project, without `-g` for the current one). It finds skills in a
+(`npx skills add sahilmahendrakar/c2 -g` for every project, without `-g` for the current one). It finds skills in a
 repository's `skills/` folder and in the skills a `.claude-plugin/` manifest declares
 ([creating skills](https://github.com/vercel-labs/skills/blob/main/docs/creating-skills.md)), so this repository
 needs no extra file for it. Its agent folders are in
@@ -75,16 +75,16 @@ The repository root is also a Claude Code plugin and a one-plugin marketplace:
 Installing it ([Install and manage plugins](https://code.claude.com/docs/en/plugins/install.md)):
 
 ```sh
-claude plugin install cerebellum-cloud --marketplace cerebellumlabs/c2   # from a shell, Claude Code 2.1.292 or later
+claude plugin install cerebellum-cloud --marketplace sahilmahendrakar/c2   # from a shell, Claude Code 2.1.292 or later
 ```
 
-In a session: `/plugin install cerebellum-cloud --marketplace cerebellumlabs/c2` (2.1.275 or later), or
-`/plugin marketplace add cerebellumlabs/c2` and then `/plugin install cerebellum-cloud@cerebellumlabs`.
+In a session: `/plugin install cerebellum-cloud --marketplace sahilmahendrakar/c2` (2.1.275 or later), or
+`/plugin marketplace add sahilmahendrakar/c2` and then `/plugin install cerebellum-cloud@cerebellumlabs`.
 Third-party marketplaces don't auto-update by default; `claude plugin update cerebellum-cloud@cerebellumlabs`
 updates it. Once the plugin is listed in Anthropic's directory, it can move to the official marketplace.
 
 ## The repository slug
 
-`cerebellumlabs/c2` is not final. It is defined once, as `__repo__` in `src/c2/__init__.py`;
+`sahilmahendrakar/c2` is not final. It is defined once, as `__repo__` in `src/c2/__init__.py`;
 `python scripts/set_repo_slug.py OWNER/NAME` rewrites every file that repeats it (the list is in the script),
 and `tests/test_plugin.py` fails when a copy disagrees or a new file mentions it without being on that list.

@@ -9,7 +9,7 @@
     "url": "https://www.cerebellumlabs.ai/cloud/"
   },
   "homepage": "https://www.cerebellumlabs.ai/cloud/docs/",
-  "repository": "https://github.com/cerebellumlabs/c2",
+  "repository": "https://github.com/sahilmahendrakar/c2",
   "license": "MIT",
   "keywords": ["fine-tuning", "deploy", "inference", "openai-compatible", "lora", "gguf", "hugging-face"]
 }
