@@ -1,0 +1,58 @@
+c2 {version} guide: errors
+
+A failure prints `error: CODE`, `message:` and one `next:` line; run next:.
+With `ask:` it needs a person (exit 3). Branch on the code, not the message.
+If the same code comes back twice, stop and show the person error: and
+request_id:. An `again:` line: run your own command again (it isn't shown).
+
+Sign-in and keys
+  not_signed_in, invalid_api_key  next: signs in again by link
+  key_scope            inference key on a management command: unset C2_API_KEY
+                       or use a management key (cb_mk_)
+  login_pending        not approved yet: give the person the link again
+  slow_down            polled too fast: run next: (c2 waits once by itself)
+  login_expired        the link expired: next: prints a new one
+  login_denied         the person pressed Deny: ask whether to try again
+  key_limit            sign-in: too many management keys. Only a person can
+                       revoke one, on the Keys page. App keys (c2 env, keys
+                       create): c2 keys list, then c2 keys revoke ID
+  key_not_found        no key with that id: c2 keys list shows them
+
+Deploying (the API's status needs_review is no error: ask the person first)
+  repo_not_found       wrong name, or private: the person connects Hugging Face
+  not_deployable       blocker: lines say what to change in the model's files
+  name_taken           another source has the name: next: uses one it suggests
+  model_limit          a free account runs one model: delete one, or credits
+  insufficient_credits, model_paused   the person adds credits at the link
+  deploy_failed        step: says where; next: retries (or contact: us)
+  capacity             full for now: run the same command in a few hours
+  model_not_found      no such model: c2 status lists them
+  Blockers: gguf_only gguf_layout remote_code no_chat_template no_safetensors
+  too_large lora_rank lora_added_tokens unreadable private_no_access unknown
+
+Calling (and c2 logs' ERROR column; there, client_closed: the caller hung up)
+  model_not_ready      deploying or waking: c2 status MODEL --wait
+  model_unavailable, timeout, upstream_unreachable, upstream_empty,
+  upstream_bad_json, upstream_<status>, stream_interrupted, stream_time_limit
+                       no answer (or a cut one): run the same command again
+  context_length_exceeded  shorten the prompt or lower --max-tokens
+  rate_limit_exceeded, rate_limited  wait retry_after, then run it again
+
+Network and the API
+  network_error        no connection: check the network, HTTPS_PROXY
+  tls_error            set SSL_CERT_FILE to the proxy's CA bundle
+  bad_response, unknown_error  an answer c2 can't read: run it again
+  server_error, busy   run the same command again; quote request_id if it lasts
+  invalid_request, not_found, idempotency_key_reused   c2 sent something the
+                       API refused: run next:; report it if it repeats
+  management_api_off   off for now: try later (sign-in: hint: says C2_API_KEY)
+
+This machine
+  usage, invalid_config  wrong arguments or setting (C2_API_URL): exit 2
+  interrupted          stopped by Ctrl-C: running it again is safe
+  internal_error       a bug in c2: rerun with C2_DEBUG=1 and report it
+  file_tracked, file_not_ignored  git could commit the file: do what hint: says
+  file_error, file_busy  the file can't be written now (no key was made)
+  unsafe_file          the file is a symlink or not a regular text file
+  credentials_unwritable, unsafe_config_dir  the config folder can't be used
+                       safely: chmod 700 it, or set C2_CONFIG_DIR

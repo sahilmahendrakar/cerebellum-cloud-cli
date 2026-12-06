@@ -1,0 +1,15 @@
+{
+  "name": "cerebellum-cloud",
+  "displayName": "Cerebellum Cloud",
+  "version": "0.1.0",
+  "description": "Deploy a fine-tuned model on Cerebellum Cloud, test it, and call it with any OpenAI SDK, through the c2 CLI.",
+  "author": {
+    "name": "Cerebellum Labs, Inc.",
+    "email": "founders@cerebellumlabs.ai",
+    "url": "https://www.cerebellumlabs.ai/cloud/"
+  },
+  "homepage": "https://www.cerebellumlabs.ai/cloud/docs/",
+  "repository": "https://github.com/sahilmahendrakar/cerebellum-cloud-cli",
+  "license": "MIT",
+  "keywords": ["fine-tuning", "deploy", "inference", "openai-compatible", "lora", "gguf", "hugging-face"]
+}

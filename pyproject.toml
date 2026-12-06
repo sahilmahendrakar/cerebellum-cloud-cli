@@ -1,9 +1,9 @@
 [build-system]
-requires = ["hatchling>=1.27"]
+requires = ["hatchling==1.33.0"]  # exact: the release builds with a known backend
 build-backend = "hatchling.build"
 
 [project]
-name = "c2"
+name = "cerebellum-cloud"
 dynamic = ["version"]
 description = "Deploy fine-tuned models on Cerebellum Cloud and call them with any OpenAI SDK."
 readme = "README.md"
@@ -27,10 +27,11 @@ dependencies = []
 [project.urls]
 Homepage = "https://www.cerebellumlabs.ai/cloud/"
 Documentation = "https://www.cerebellumlabs.ai/cloud/docs/"
-Source = "https://github.com/cerebellumlabs/c2"
+Source = "https://github.com/sahilmahendrakar/cerebellum-cloud-cli"
 
 [project.scripts]
 c2 = "c2.cli:main"
+cerebellum-cloud = "c2.cli:main"  # the same command, named like the distribution, so `uvx cerebellum-cloud` runs it
 
 [tool.hatch.version]
 path = "src/c2/__init__.py"
@@ -39,7 +40,7 @@ path = "src/c2/__init__.py"
 packages = ["src/c2"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/c2", "tests", "README.md", "LICENSE", "SECURITY.md", "CHANGELOG.md"]
+include = ["/src/c2", "/tests", "/skills", "/.claude-plugin", "/scripts", "/docs", "/README.md", "/LICENSE", "/SECURITY.md", "/CHANGELOG.md"]
 
 [tool.ruff]
 line-length = 140
@@ -51,4 +52,4 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "BLE", "RUF"]
 ignore = ["S101", "S603", "S607", "S310", "S311", "RUF001", "RUF002", "RUF003", "UP006", "UP007", "UP035", "UP045", "B904"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S105", "S106", "S108", "BLE001", "B011"]
+"tests/*" = ["S105", "S106", "S108", "S103", "BLE001", "B011", "E501", "RUF012"]
