@@ -168,7 +168,7 @@ The rules an agent follows:
 
 ```sh
 python -m unittest            # the tests start a local stub of the API; nothing leaves the machine
-uv run --python 3.9 python -m unittest
+uv run --no-project --python 3.9 python -m unittest   # the tests need no install (the pinned hatchling needs 3.10)
 uvx ruff@0.17.6 check src tests
 ```
 
