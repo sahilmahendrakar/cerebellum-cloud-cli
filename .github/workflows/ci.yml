@@ -49,11 +49,20 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Lint
         run: uvx ruff@0.17.6 check src tests
-      - name: Build both distributions
+      - name: Build the distribution
+        run: uv build -o dist .
+      - name: Install the wheel and run both commands
         run: |
-          uv build -o dist .
-          uv build -o dist packages/cerebellum-cloud
-      - name: Run from the source tree with uvx
+          uv venv .venv-wheel
+          uv pip install --python .venv-wheel dist/*.whl
+          . .venv-wheel/bin/activate
+          # each next: line starts with the command that was run
+          c2 --version | tee out && grep -qx "next: c2 guide" out
+          cerebellum-cloud --version | tee out && grep -qx "next: cerebellum-cloud guide" out
+          python -m c2 --version | tee out && grep -qx "next: c2 guide" out
+      - name: Run the wheel with uvx, as people do with nothing installed
         run: |
-          uvx --from . c2 --version
-          uvx --from . c2 --help
+          # nothing is installed here, so next: lines run the distribution with uvx (c2 on PyPI is another project)
+          uvx --from dist/*.whl cerebellum-cloud --version | tee out && grep -qx "next: uvx cerebellum-cloud guide" out
+          uvx --from dist/*.whl c2 --version | tee out && grep -qx "next: uvx cerebellum-cloud guide" out
+          uvx --from dist/*.whl cerebellum-cloud --help

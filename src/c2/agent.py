@@ -1,4 +1,4 @@
-"""Who is running c2: the coding agent (if any), the User-Agent, and how c2 was started (``c2`` or ``uvx c2``)."""
+"""Who is running c2: the coding agent (if any), the User-Agent, and how c2 was started (installed, or with uvx)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import sys
 import unicodedata
 from typing import Mapping, Optional
 
-from c2 import __version__
+from c2 import __dist__, __version__
 
 # Environment variables coding agents set for the commands they run, first match wins. Sources:
 # - Claude Code: CLAUDECODE=1 (https://docs.anthropic.com/en/docs/claude-code/settings, "Environment variables").
@@ -122,15 +122,41 @@ def _in_uv_cache(path: str) -> bool:
     return "uv" in parts and any(x.startswith(("archive-v", "builds-v")) for x in parts)
 
 
-def launcher(env: Mapping[str, str]) -> str:
-    """How next: lines start: ``uvx c2`` when this process runs from uvx's cache and no ``c2`` is installed."""
-    if not _in_uv_cache(sys.prefix):
-        return "c2"
-    here = os.path.normcase(os.path.realpath(sys.prefix))
+def _invoked_as(argv0: str) -> str:
+    """The command name this process was started as: ``c2``, the distribution's name or, for ``python -m c2``,
+    ``__main__.py``. Windows launchers may add ``.exe`` (or name a ``-script.py``)."""
+    name = re.split(r"[\\/]", argv0 or "")[-1].lower()  # either separator: a Windows path reads the same everywhere
+    for suffix in (".exe", "-script.py", "-script.pyw"):
+        if name.endswith(suffix):
+            name = name[: -len(suffix)]
+    return name
+
+
+def _on_path(env: Mapping[str, str], name: str, here: str) -> Optional[str]:
+    """The first ``name`` on PATH that is installed: not this uvx environment's own copy, not in uv's cache."""
     for d in env.get("PATH", "").split(os.pathsep):
         if not d:
             continue
-        found = shutil.which("c2", path=d)
+        found = shutil.which(name, path=d)
         if found and not os.path.normcase(os.path.realpath(found)).startswith(here) and not _in_uv_cache(found):
-            return "c2"
-    return "uvx c2"
+            return found
+    return None
+
+
+def launcher(env: Mapping[str, str], argv0: Optional[str] = None) -> str:
+    """How next: lines start, so an agent can run them as they are.
+
+    Installed: the command it was started as, ``c2`` or the distribution's name (``__dist__``, the same program);
+    ``python -m c2`` says ``c2``. Run from uvx's cache, under either name: uvx and the distribution's name. Never
+    uvx with ``c2``: on PyPI, c2 is another project, and uvx would fetch and run it. When the tool is installed as
+    well, the installed command: ``c2`` only when the first ``c2`` on the PATH sits beside the installed
+    ``__dist__`` command (so it is this tool and not another program called c2), else ``__dist__``."""
+    if not _in_uv_cache(sys.prefix):
+        return __dist__ if _invoked_as(sys.argv[0] if argv0 is None else argv0) == __dist__ else "c2"
+    here = os.path.normcase(os.path.realpath(sys.prefix))
+    ours = _on_path(env, __dist__, here)
+    if ours:
+        c2 = _on_path(env, "c2", here)
+        same = c2 and os.path.normcase(os.path.dirname(os.path.realpath(c2))) == os.path.normcase(os.path.dirname(os.path.realpath(ours)))
+        return "c2" if same else __dist__
+    return f"uvx {__dist__}"

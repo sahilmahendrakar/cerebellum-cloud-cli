@@ -8,11 +8,13 @@ command to run next.
 ## It runs with nothing installed
 
 ```sh
-uvx c2 deploy acme/receipts-9b
+uvx cerebellum-cloud deploy acme/receipts-9b
 ```
 
-Or install it with `pipx install c2`, `uv tool install c2` or `pip install c2`. It needs Python 3.9 or later and
-nothing else. `pip install cerebellum-cloud` installs the same tool.
+Install with `pip install cerebellum-cloud` (Python 3.9 or later); the command is `c2`. With nothing installed,
+write `uvx cerebellum-cloud` in place of `c2`. `pipx install cerebellum-cloud` and `uv tool install cerebellum-cloud`
+work too. c2 needs nothing else. The package also installs the same program as the command `cerebellum-cloud`.
+The project called `c2` on PyPI is someone else's.
 
 ## Four commands take a model from a repo to an app
 
@@ -139,7 +141,7 @@ sign-in shows the same link until it expires.
 
 There are three ways in. Each one leads to `c2 guide`, the playbook that ships inside c2 and matches its version.
 
-- Nothing installed: tell the agent to run `uvx c2 guide`.
+- Nothing installed: tell the agent to run `uvx cerebellum-cloud guide`.
 - The skill, so an agent reaches for c2 by itself when a fine-tuned model needs an endpoint:
   `npx skills add sahilmahendrakar/cerebellum-cloud-cli -g`, or `c2 skill install` without Node.
 - The Claude Code plugin, which installs the same skill:
@@ -176,8 +178,8 @@ described in [SECURITY.md](SECURITY.md).
 ### Releasing
 
 Push a tag such as `v0.1.0` on a commit of `main`. The release workflow refuses a tag whose commit isn't on
-`main`, checks that the tag matches both versions, runs the tests, builds `c2` and `cerebellum-cloud` once (the
-build backend is pinned to an exact version) and publishes them with PyPI Trusted Publishing. Set the `pypi`
+`main`, checks that the tag matches the version, runs the tests, builds the distribution once
+(the build backend is pinned to an exact version) and publishes it with PyPI Trusted Publishing. Set the `pypi`
 environment in the repository's settings to require a reviewer, so no tag publishes without a person's approval.
 
 ## License

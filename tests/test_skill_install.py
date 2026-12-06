@@ -295,7 +295,7 @@ class SkillDocs(unittest.TestCase):
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
             readme = f.read()
         section = readme.split("## Use it from an agent\n", 1)[1].split("\n## ", 1)[0]
-        for command in ("uvx c2 guide", f"npx skills add {c2.__repo__} -g", "c2 skill install",
+        for command in (f"uvx {c2.__dist__} guide", f"npx skills add {c2.__repo__} -g", "c2 skill install",
                         f"claude plugin install cerebellum-cloud --marketplace {c2.__repo__}"):
             self.assertIn(f"`{command}`", section)
 

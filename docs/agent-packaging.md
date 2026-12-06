@@ -88,3 +88,16 @@ updates it. Once the plugin is listed in Anthropic's directory, it can move to t
 The repository is `sahilmahendrakar/cerebellum-cloud-cli`. The slug is defined once, as `__repo__` in `src/c2/__init__.py`;
 `python scripts/set_repo_slug.py OWNER/NAME` rewrites every file that repeats it (the list is in the script),
 and `tests/test_plugin.py` fails when a copy disagrees or a new file mentions it without being on that list.
+
+## The package name
+
+c2 is published on PyPI as `cerebellum-cloud`: the name `c2` there belongs to another project, so `pip install`
+or `uvx` with that name would run someone else's code. The distribution installs the command `c2` and the same
+program under the distribution's name, which is what `uvx cerebellum-cloud` runs. The import package stays `c2`
+(`python -m c2`), and the skill and the plugin keep their own name, `cerebellum-cloud`.
+
+The name is defined once, as `__dist__` in `src/c2/__init__.py`; the code reads it from there (`c2 --version`,
+the help, the guide, and the `next:` lines when c2 runs from uvx). `python scripts/set_dist_name.py NAME` rewrites
+every file that repeats it (the list is in the script). `tests/test_dist_name.py` fails when a copy disagrees, when
+a new file names the distribution without being on that list, and when any file tells someone to install or run
+`c2` from PyPI.

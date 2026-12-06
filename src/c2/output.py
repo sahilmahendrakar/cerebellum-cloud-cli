@@ -99,7 +99,7 @@ def fail(code: str, message: str, *, exit: int = FAILED, next: Optional[Cmd] = N
 
 
 class Printer:
-    """Writes Results (stdout) and progress (stderr). ``prefix`` is how next: commands start (``c2``, ``uvx c2``)."""
+    """Writes Results (stdout) and progress (stderr). ``prefix`` is how next: commands start (``c2``, or uvx and the distribution)."""
 
     def __init__(self, json_mode: bool, prefix: str = "c2", out: Any = None, err: Any = None):
         self.json_mode = json_mode

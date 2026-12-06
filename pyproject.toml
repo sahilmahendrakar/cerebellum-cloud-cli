@@ -3,7 +3,7 @@ requires = ["hatchling==1.33.0"]  # exact: the release builds with a known backe
 build-backend = "hatchling.build"
 
 [project]
-name = "c2"
+name = "cerebellum-cloud"
 dynamic = ["version"]
 description = "Deploy fine-tuned models on Cerebellum Cloud and call them with any OpenAI SDK."
 readme = "README.md"
@@ -31,6 +31,7 @@ Source = "https://github.com/sahilmahendrakar/cerebellum-cloud-cli"
 
 [project.scripts]
 c2 = "c2.cli:main"
+cerebellum-cloud = "c2.cli:main"  # the same command, named like the distribution, so `uvx cerebellum-cloud` runs it
 
 [tool.hatch.version]
 path = "src/c2/__init__.py"

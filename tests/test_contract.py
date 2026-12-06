@@ -1,4 +1,4 @@
-"""Help, guide and version output: size limits, one next: line, and the two distributions' versions."""
+"""Help, guide and version output: size limits, one next: line, and the version and distribution name."""
 
 from __future__ import annotations
 
@@ -109,30 +109,26 @@ class Contract(CliTest):
         self.assertIn("Only a person can revoke one, on the Keys page", block)
 
     def test_release_pins_the_backend_and_publishes_only_from_main(self) -> None:
-        for p in ("pyproject.toml", os.path.join("packages", "cerebellum-cloud", "pyproject.toml")):
-            with open(os.path.join(ROOT, p), encoding="utf-8") as f:
-                self.assertRegex(f.read(), r'(?m)^requires = \["hatchling==\d+\.\d+\.\d+"\]', p)
+        with open(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8") as f:
+            self.assertRegex(f.read(), r'(?m)^requires = \["hatchling==\d+\.\d+\.\d+"\]')
         with open(os.path.join(ROOT, ".github", "workflows", "release.yml"), encoding="utf-8") as f:
             wf = f.read()
         self.assertIn('git merge-base --is-ancestor "$GITHUB_SHA" origin/main', wf)
         self.assertLess(wf.index("is-ancestor"), wf.index("uv build"))
         self.assertIn("environment:\n      name: pypi", wf)
+        self.assertIn(f"url: https://pypi.org/project/{c2.__dist__}/", wf)
+        self.assertEqual(wf.count("uv build"), 1, "one distribution, built once")
+        self.assertNotIn("packages/", wf)
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
             self.assertIn("environment in the repository's settings to require a reviewer", f.read())
 
     def test_version(self) -> None:
         r = self.c2("--version")
         self.assertEqual(r.code, 0)
-        self.assertEqual(r.lines[0], f"c2 {c2.__version__}")
+        self.assertEqual(r.lines[0], f"c2 {c2.__version__} ({c2.__dist__})")
         self.assertNextOnce(r.out)
-        self.assertEqual(self.c2("--version", "--json").json["version"], c2.__version__)
-
-    def test_both_distributions_have_one_version(self) -> None:
-        with open(os.path.join(ROOT, "packages", "cerebellum-cloud", "pyproject.toml"), encoding="utf-8") as f:
-            text = f.read()
-        self.assertEqual(re.search(r'(?m)^version = "([^"]+)"', text).group(1), c2.__version__)
-        self.assertIn(f'"c2=={c2.__version__}"', text)
-        import cerebellum_cloud  # noqa: F401  (the package exists and imports)
+        j = self.c2("--version", "--json").json
+        self.assertEqual((j["version"], j["distribution"]), (c2.__version__, c2.__dist__))
 
     def test_unknown_command(self) -> None:
         r = self.c2("deplyo", "acme/x")
@@ -141,8 +137,6 @@ class Contract(CliTest):
         self.assertEqual(r.next, "c2 --help")
         self.assertContract(r)
 
-
-sys.path.insert(0, os.path.join(ROOT, "packages", "cerebellum-cloud", "src"))
 
 if __name__ == "__main__":
     unittest.main()

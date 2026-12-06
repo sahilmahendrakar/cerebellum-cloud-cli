@@ -14,6 +14,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   as.
 - `C2_API_KEY`, `C2_API_URL`, `C2_CONFIG_DIR` and `C2_DEBUG`.
 - Output for agents: `key: value` lines ending with one `next:` line, exit codes 0 to 4, and `--json`.
-- The `cerebellum-cloud` package, which installs the same tool.
+- One distribution: `pip install cerebellum-cloud`, or `uvx cerebellum-cloud` with nothing installed. It installs
+  the command `c2` and the same program as the command `cerebellum-cloud`. The name `c2` on PyPI belongs to another
+  project.
 - The `cerebellum-cloud` Agent Skill (`skills/cerebellum-cloud/SKILL.md`), `c2 skill install [--project] [--agent NAME]`
   and `c2 skill show`, and a Claude Code plugin and marketplace in `.claude-plugin/`.

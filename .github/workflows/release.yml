@@ -1,7 +1,7 @@
 name: release
 
-# Push a tag such as v0.1.0. The build job checks that the tag matches both versions and builds c2 and
-# cerebellum-cloud once; the publish job uploads them with PyPI Trusted Publishing (no stored token).
+# Push a tag such as v0.1.0. The build job checks that the tag matches the version and builds the distribution
+# once; the publish job uploads it with PyPI Trusted Publishing (no stored token).
 
 on:
   push:
@@ -29,26 +29,22 @@ jobs:
         with:
           python-version: "3.13"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: Check the tag matches both versions
+      - name: Check the tag matches the version
         env:
           TAG: ${{ github.ref_name }}
         run: |
           python - <<'PY'
           import os, re, sys
           tag = os.environ["TAG"].removeprefix("v")
-          c2 = re.search(r'__version__ = "([^"]+)"', open("src/c2/__init__.py").read()).group(1)
-          pkg = open("packages/cerebellum-cloud/pyproject.toml").read()
-          cc = re.search(r'(?m)^version = "([^"]+)"', pkg).group(1)
-          pin = f'"c2=={c2}"' in pkg
-          print(f"tag {tag}, c2 {c2}, cerebellum-cloud {cc}, pinned to c2=={c2}: {pin}")
-          sys.exit(0 if tag == c2 == cc and pin else 1)
+          version = re.search(r'__version__ = "([^"]+)"', open("src/c2/__init__.py").read()).group(1)
+          print(f"tag {tag}, __version__ {version}")
+          sys.exit(0 if tag == version else 1)
           PY
       - name: Run the tests
         run: python -m unittest
       - name: Build
         run: |
           uv build -o dist .
-          uv build -o dist packages/cerebellum-cloud
           ls -l dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -61,7 +57,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/project/c2/
+      url: https://pypi.org/project/cerebellum-cloud/
     permissions:
       id-token: write
     steps:

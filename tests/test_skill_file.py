@@ -21,6 +21,8 @@ import c2
 from tests.base import ROOT
 from tests.test_next_contract import PLACEHOLDER, runnable
 
+UVX = re.escape(f"uvx {c2.__dist__}")
+
 SKILL = os.path.join(ROOT, "skills", "cerebellum-cloud", "SKILL.md")
 PACKAGED = os.path.join(ROOT, "src", "c2", "skill", "SKILL.md")
 
@@ -51,7 +53,8 @@ def split(text: str) -> Tuple[Dict[str, object], str]:
 
 
 def commands(body: str) -> List[str]:
-    """Every c2 command in the skill: lines of code blocks and inline code spans that start with c2 (or uvx c2)."""
+    """Every c2 command in the skill: lines of code blocks and inline code spans that start with c2 (or with
+    ``uvx cerebellum-cloud``, the same command run without installing it; given back with ``c2`` in its place)."""
     found: List[str] = []
     in_block = False
     for ln in body.split("\n"):
@@ -63,8 +66,8 @@ def commands(body: str) -> List[str]:
             if cmd:
                 found.append(cmd)
             continue
-        found += [s for s in re.findall(r"`([^`]+)`", ln) if re.match(r"(uvx )?c2(\s|$)", s)]
-    return found
+        found += [s for s in re.findall(r"`([^`]+)`", ln) if re.match(rf"(c2|{UVX})(\s|$)", s)]
+    return [re.sub(rf"^{UVX}(?=\s|$)", "c2", c) for c in found]
 
 
 class SkillFile(unittest.TestCase):
@@ -132,7 +135,7 @@ class SkillFile(unittest.TestCase):
         self.assertGreater(len(cmds), 15)  # the extraction found them (it isn't vacuous)
         problems = []
         for cmd in cmds:
-            line = cmd[len("uvx "):] if cmd.startswith("uvx ") else cmd
+            line = cmd
             if PLACEHOLDER.search(line):
                 problems.append(f"{cmd}: placeholder")
                 continue

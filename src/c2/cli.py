@@ -10,7 +10,7 @@ import traceback
 from importlib import resources
 from typing import Any, List, NoReturn, Optional, Sequence, Tuple
 
-from c2 import __version__
+from c2 import __dist__, __version__
 from c2 import help as helptext
 from c2.config import ConfigError
 from c2.context import Ctx, make_printer
@@ -221,7 +221,7 @@ def _fmt_min(x: float) -> str:
 def guide(topic: Optional[str], printer: Printer) -> Result:
     name = topic or "overview"
     text = resources.files("c2").joinpath("guide", f"{name}.txt").read_text(encoding="utf-8")
-    text = text.replace("{version}", __version__).rstrip("\n")
+    text = text.replace("{version}", __version__).replace("{dist}", __dist__).rstrip("\n")
     r = Result(status="done", data={"topic": name, "text": text})
     order = ["overview", "deploy", "call", "errors", "auth"]
     # the pages in order, then out of the guide: the last page doesn't lead back to the first
@@ -462,8 +462,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return _help(printer, command)
     if args.version:
         if printer.json_mode:
-            return printer.emit(Result(status="done", data={"version": __version__}, next=["guide"]))
-        printer._write(printer.out, f"c2 {__version__}\n")
+            return printer.emit(Result(status="done", data={"version": __version__, "distribution": __dist__}, next=["guide"]))
+        printer._write(printer.out, f"c2 {__version__} ({__dist__})\n")
         return printer.emit(Result(next=["guide"]))
     try:
         result = run(args, env, printer)

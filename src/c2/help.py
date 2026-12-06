@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, List, Tuple
 
-from c2 import __version__
+from c2 import __dist__, __version__
 
 
 @dataclass
@@ -168,7 +168,7 @@ Environment: C2_API_KEY, C2_API_URL, C2_CONFIG_DIR, C2_DEBUG=1
 Exit codes: 0 done, 1 failed, 2 wrong usage, 3 needs a person,
             4 not finished when the wait ended
 Every output ends with one next: line. Running a command again is safe.
-With nothing installed, run it as: uvx c2 COMMAND"""
+With nothing installed, run it as: uvx {__dist__} COMMAND"""
 
 
 def command(name: str) -> str:
