@@ -266,6 +266,14 @@ def _net_error(e: BaseException) -> NetError:
         return NetError("network_error", "Couldn't resolve the API's host name. Check the network or C2_API_URL.")
     if isinstance(reason, ConnectionRefusedError):
         return NetError("network_error", "The connection was refused. Check the network, the proxy or C2_API_URL.")
+    if isinstance(reason, PermissionError):
+        # what a coding agent's sandbox answers when it has no network (seen with Codex's default sandbox)
+        return NetError(
+            "network_error",
+            "The system blocked the connection (PermissionError). A sandbox is keeping c2 off the network: "
+            "allow network access for this command, then run it again.",
+            retryable=False,
+        )
     text = str(reason) if not isinstance(reason, str) else reason
     if "proxy" in text.lower() or "tunnel" in text.lower():
         return NetError("network_error", f"The proxy refused the connection ({text[:120]}). Check HTTPS_PROXY.")

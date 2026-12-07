@@ -39,7 +39,7 @@ Calling (and c2 logs' ERROR column; there, client_closed: the caller hung up)
   rate_limit_exceeded, rate_limited  wait retry_after, then run it again
 
 Network and the API
-  network_error        no connection: check the network, HTTPS_PROXY
+  network_error        no connection: the network, HTTPS_PROXY, or a sandbox
   tls_error            set SSL_CERT_FILE to the proxy's CA bundle
   bad_response, unknown_error  an answer c2 can't read: run it again
   server_error, busy   run the same command again; quote request_id if it lasts
