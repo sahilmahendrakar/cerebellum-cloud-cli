@@ -182,6 +182,9 @@ Push a tag such as `v0.1.0` on a commit of `main`. The release workflow refuses 
 (the build backend is pinned to an exact version) and publishes it with PyPI Trusted Publishing. Set the `pypi`
 environment in the repository's settings to require a reviewer, so no tag publishes without a person's approval.
 
+To release a tag that already exists (a run failed, or the workflow changed after the tag), open Actions,
+`release`, Run workflow, and type the tag. It runs the same checks on the tag's commit.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

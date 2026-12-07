@@ -113,8 +113,20 @@ class Contract(CliTest):
             self.assertRegex(f.read(), r'(?m)^requires = \["hatchling==\d+\.\d+\.\d+"\]')
         with open(os.path.join(ROOT, ".github", "workflows", "release.yml"), encoding="utf-8") as f:
             wf = f.read()
-        self.assertIn('git merge-base --is-ancestor "$GITHUB_SHA" origin/main', wf)
+        self.assertIn('git merge-base --is-ancestor "$RELEASE_SHA" refs/remotes/origin/main', wf)
         self.assertLess(wf.index("is-ancestor"), wf.index("uv build"))
+        # The checkout drops its credentials, so no later step may fetch: in a private repository that fetch fails
+        # (release run 1 did). The checkout fetches every branch and tag itself, at the tag named, pushed or typed.
+        build = wf[wf.index("  build:"):wf.index("  publish:")]
+        self.assertIn("persist-credentials: false", build)
+        self.assertIn("fetch-depth: 0", build)
+        self.assertIn("ref: refs/tags/${{ inputs.tag || github.ref_name }}", build)
+        for line in build.splitlines():
+            if not line.lstrip().startswith("#"):
+                self.assertNotRegex(line, r"\bgit (fetch|pull|clone|ls-remote)\b")
+        # a tag typed by hand reaches a shell only through the environment, after its name is checked
+        self.assertNotRegex(build.replace("ref: refs/tags/${{ inputs.tag || github.ref_name }}", "").replace("TAG: ${{ inputs.tag || github.ref_name }}", ""), r"\$\{\{\s*(inputs|github\.ref)")
+        self.assertLess(build.index("Check the tag's name"), build.index("actions/checkout@"))
         self.assertIn("environment:\n      name: pypi", wf)
         self.assertIn(f"url: https://pypi.org/project/{c2.__dist__}/", wf)
         self.assertEqual(wf.count("uv build"), 1, "one distribution, built once")
