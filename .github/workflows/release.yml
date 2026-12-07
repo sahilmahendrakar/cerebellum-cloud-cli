@@ -1,37 +1,63 @@
 name: release
 
-# Push a tag such as v0.1.0. The build job checks that the tag matches the version and builds the distribution
-# once; the publish job uploads it with PyPI Trusted Publishing (no stored token).
+# Push a tag such as v0.1.0, or start this workflow by hand (Actions, release, Run workflow) with a tag that already
+# exists. The build job checks that the tag is a commit of main and matches the version, runs the tests and builds
+# the distribution once; the publish job uploads it with PyPI Trusted Publishing (no stored token).
 
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The tag to release, such as v0.1.0. It must exist already, on a commit of main."
+        required: true
+        type: string
 
 permissions:
   contents: read
 
+# one release at a time: a tag push and a run started by hand for the same tag must not both publish
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
+      - name: Check the tag's name
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "\"$TAG\" isn't a release tag. A release tag looks like v0.1.0." >&2
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
           persist-credentials: false
           fetch-depth: 0
       - name: Check the tagged commit is on main
+        # No fetch here. The checkout fetched every branch and tag (fetch-depth: 0) and then dropped its credentials
+        # (persist-credentials: false), and a fetch without credentials fails in a private repository.
         run: |
-          git fetch --no-tags origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "The tag points at $GITHUB_SHA, which isn't on main. Tag a commit of main." >&2
+          RELEASE_SHA=$(git rev-parse HEAD)
+          if [ "$RELEASE_SHA" != "$(git rev-parse "refs/tags/$TAG^{commit}")" ]; then
+            echo "The checkout isn't at the tag $TAG." >&2
             exit 1
           fi
+          if ! git merge-base --is-ancestor "$RELEASE_SHA" refs/remotes/origin/main; then
+            echo "The tag $TAG points at $RELEASE_SHA, which isn't on main. Tag a commit of main." >&2
+            exit 1
+          fi
+          echo "tag $TAG = $RELEASE_SHA, a commit of main"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Check the tag matches the version
-        env:
-          TAG: ${{ github.ref_name }}
         run: |
           python - <<'PY'
           import os, re, sys
