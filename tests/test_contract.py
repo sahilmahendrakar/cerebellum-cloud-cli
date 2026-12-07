@@ -116,17 +116,26 @@ class Contract(CliTest):
         self.assertIn('git merge-base --is-ancestor "$RELEASE_SHA" refs/remotes/origin/main', wf)
         self.assertLess(wf.index("is-ancestor"), wf.index("uv build"))
         # The checkout drops its credentials, so no later step may fetch: in a private repository that fetch fails
-        # (release run 1 did). The checkout fetches every branch and tag itself, at the tag named, pushed or typed.
+        # (release run 1 did). The checkout fetches every branch and tag itself.
         build = wf[wf.index("  build:"):wf.index("  publish:")]
         self.assertIn("persist-credentials: false", build)
         self.assertIn("fetch-depth: 0", build)
-        self.assertIn("ref: refs/tags/${{ inputs.tag || github.ref_name }}", build)
         for line in build.splitlines():
             if not line.lstrip().startswith("#"):
                 self.assertNotRegex(line, r"\bgit (fetch|pull|clone|ls-remote)\b")
+        # what is built is the commit that was checked: the step checks it out before the tests and the build
+        self.assertLess(build.index("is-ancestor"), build.index('git checkout -q --detach "$RELEASE_SHA"'))
+        self.assertLess(build.index('git checkout -q --detach "$RELEASE_SHA"'), build.index("python -m unittest"))
         # a tag typed by hand reaches a shell only through the environment, after its name is checked
-        self.assertNotRegex(build.replace("ref: refs/tags/${{ inputs.tag || github.ref_name }}", "").replace("TAG: ${{ inputs.tag || github.ref_name }}", ""), r"\$\{\{\s*(inputs|github\.ref)")
+        self.assertNotRegex(wf.replace("TAG: ${{ inputs.tag || github.ref_name }}", "").replace("TAG: ${{ inputs.tag }}", ""), r"\$\{\{\s*(inputs|github\.ref|github\.head_ref|github\.event)")
         self.assertLess(build.index("Check the tag's name"), build.index("actions/checkout@"))
+        # only the tag job may write to the repository, and only after the upload
+        self.assertEqual(wf.count("contents: write"), 1)
+        tag_job = wf[wf.index("\n  tag:"):]
+        self.assertIn("contents: write", tag_job)
+        self.assertIn("needs: [build, publish]", tag_job)
+        self.assertIn("if: needs.build.outputs.new_tag == 'true'", tag_job)
+        self.assertNotIn("id-token", tag_job)
         self.assertIn("environment:\n      name: pypi", wf)
         self.assertIn(f"url: https://pypi.org/project/{c2.__dist__}/", wf)
         self.assertEqual(wf.count("uv build"), 1, "one distribution, built once")

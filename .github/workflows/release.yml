@@ -1,7 +1,10 @@
 name: release
 
-# Push a tag such as v0.1.0, or start this workflow by hand (Actions, release, Run workflow) with a tag that already
-# exists. The build job checks that the tag is a commit of main and matches the version, runs the tests and builds
+# Two ways to release, with the same checks:
+#   - start this workflow by hand (Actions, release, Run workflow) with the tag, such as v0.1.0. If the tag doesn't
+#     exist yet, the head of main is released and the workflow creates the tag once the upload has succeeded;
+#   - push a tag such as v0.1.0.
+# The build job checks that the commit is on main and that the tag matches the version, runs the tests and builds
 # the distribution once; the publish job uploads it with PyPI Trusted Publishing (no stored token).
 
 on:
@@ -10,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "The tag to release, such as v0.1.0. It must exist already, on a commit of main."
+        description: "The tag to release, such as v0.1.0. An existing tag, or a new one for the version on main."
         required: true
         type: string
 
@@ -27,6 +30,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+      new_tag: ${{ steps.commit.outputs.new_tag }}
     steps:
       - name: Check the tag's name
         run: |
@@ -36,23 +42,32 @@ jobs:
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ inputs.tag || github.ref_name }}
           persist-credentials: false
           fetch-depth: 0
-      - name: Check the tagged commit is on main
+      - name: Find the commit to release and check it is on main
+        id: commit
         # No fetch here. The checkout fetched every branch and tag (fetch-depth: 0) and then dropped its credentials
         # (persist-credentials: false), and a fetch without credentials fails in a private repository.
         run: |
-          RELEASE_SHA=$(git rev-parse HEAD)
-          if [ "$RELEASE_SHA" != "$(git rev-parse "refs/tags/$TAG^{commit}")" ]; then
-            echo "The checkout isn't at the tag $TAG." >&2
+          if git rev-parse -q --verify "refs/tags/$TAG^{commit}" >/dev/null; then
+            RELEASE_SHA=$(git rev-parse "refs/tags/$TAG^{commit}")
+            NEW_TAG=false
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            # no such tag yet: release the head of main; the tag job creates the tag after the upload
+            RELEASE_SHA=$(git rev-parse refs/remotes/origin/main)
+            NEW_TAG=true
+          else
+            echo "There is no tag $TAG." >&2
             exit 1
           fi
           if ! git merge-base --is-ancestor "$RELEASE_SHA" refs/remotes/origin/main; then
             echo "The tag $TAG points at $RELEASE_SHA, which isn't on main. Tag a commit of main." >&2
             exit 1
           fi
-          echo "tag $TAG = $RELEASE_SHA, a commit of main"
+          git checkout -q --detach "$RELEASE_SHA"
+          echo "sha=$RELEASE_SHA" >>"$GITHUB_OUTPUT"
+          echo "new_tag=$NEW_TAG" >>"$GITHUB_OUTPUT"
+          echo "releasing $TAG = $RELEASE_SHA, a commit of main (new tag: $NEW_TAG)"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
@@ -92,3 +107,20 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  tag:
+    # A run started by hand for a version that had no tag: tag the released commit. It runs after the upload, so a
+    # release that fails leaves no tag behind. This is the only job that can write to the repository.
+    needs: [build, publish]
+    if: needs.build.outputs.new_tag == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          RELEASE_SHA: ${{ needs.build.outputs.sha }}
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$RELEASE_SHA" --jq .ref
