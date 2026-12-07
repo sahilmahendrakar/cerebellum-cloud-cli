@@ -177,13 +177,16 @@ described in [SECURITY.md](SECURITY.md).
 
 ### Releasing
 
-Push a tag such as `v0.1.0` on a commit of `main`. The release workflow refuses a tag whose commit isn't on
-`main`, checks that the tag matches the version, runs the tests, builds the distribution once
-(the build backend is pinned to an exact version) and publishes it with PyPI Trusted Publishing. Set the `pypi`
-environment in the repository's settings to require a reviewer, so no tag publishes without a person's approval.
+Set `__version__` in `src/c2/__init__.py` on `main`, then open Actions, `release`, Run workflow, and type the tag,
+such as `v0.1.0`. The workflow checks that the tag matches the version, runs the tests, builds the distribution
+once (the build backend is pinned to an exact version), publishes it with PyPI Trusted Publishing, and then
+creates the tag on the commit it released. A release that fails leaves no tag.
 
-To release a tag that already exists (a run failed, or the workflow changed after the tag), open Actions,
-`release`, Run workflow, and type the tag. It runs the same checks on the tag's commit.
+Pushing a tag on a commit of `main` releases it too, and a tag that already exists can be released by typing it in
+Run workflow. The workflow refuses a tag whose commit isn't on `main`.
+
+Set the `pypi` environment in the repository's settings to require a reviewer, so nothing publishes without a
+person's approval.
 
 ## License
 
