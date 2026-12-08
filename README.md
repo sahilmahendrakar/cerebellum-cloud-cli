@@ -209,13 +209,17 @@ sign-in shows the same link until it expires.
 
 ## Use it from an agent
 
-There are three ways in. Each one leads to `c2 guide`, the playbook that ships inside c2 and matches its version.
+Each way in leads to `c2 guide`, the playbook that ships inside c2 and matches its version.
 
 - Nothing installed: tell the agent to run `uvx cerebellum-cloud guide`.
 - The skill, so an agent reaches for c2 by itself when a fine-tuned model needs an endpoint:
   `npx skills add sahilmahendrakar/cerebellum-cloud-cli -g`, or `c2 skill install` without Node.
 - The Claude Code plugin, which installs the same skill:
   `claude plugin install cerebellum-cloud --marketplace sahilmahendrakar/cerebellum-cloud-cli`.
+- The Codex plugin, the same skill again: `codex plugin marketplace add sahilmahendrakar/cerebellum-cloud-cli`, then
+  `codex plugin add cerebellum-cloud@cerebellumlabs`.
+- The Gemini CLI extension, the same skill again:
+  `gemini extensions install https://github.com/sahilmahendrakar/cerebellum-cloud-cli`.
 
 The guide is about 50 lines and covers the commands, the rules of the output, the exit codes and the steps that
 need a person. Topic pages: `c2 guide deploy`, `call`, `errors` and `auth`.

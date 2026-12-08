@@ -1,0 +1,33 @@
+{
+  "name": "cerebellum-cloud",
+  "version": "0.2.2",
+  "description": "Deploy a fine-tuned model on Cerebellum Cloud, test it, and call it with any OpenAI SDK, through the c2 CLI.",
+  "author": {
+    "name": "Cerebellum Labs, Inc.",
+    "email": "founders@cerebellumlabs.ai",
+    "url": "https://www.cerebellumlabs.ai/"
+  },
+  "homepage": "https://www.cerebellumlabs.ai/cloud/docs/",
+  "repository": "https://github.com/sahilmahendrakar/cerebellum-cloud-cli",
+  "license": "MIT",
+  "keywords": ["fine-tuning", "deploy", "inference", "openai-compatible", "lora", "gguf", "hugging-face"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Cerebellum Cloud",
+    "shortDescription": "Deploy your fine-tuned models",
+    "longDescription": "Cerebellum Cloud hosts your own fine-tuned or custom model behind an OpenAI-compatible API, priced per token. This plugin adds a skill that tells Codex when and how to use the c2 command-line tool: deploy a model from a Hugging Face repo, an S3 or Cloud Storage path, or download links; test it; write the endpoint and a new key into the project's .env file without printing the key; and check usage and spend. Sign-in is a link that you approve in the browser, and adding credits or connecting Hugging Face stays with you. It is for models whose weights you own (full fine-tunes, LoRA adapters, GGUF files), not for another provider's stock models. The skill uses the c2 tool: install it with pipx or uv (the package is cerebellum-cloud), or let Codex run it with uvx without installing it.",
+    "developerName": "Cerebellum Labs, Inc.",
+    "category": "Developer Tools",
+    "capabilities": ["Deploy models", "Test models", "Read usage"],
+    "websiteURL": "https://www.cerebellumlabs.ai/",
+    "supportURL": "https://github.com/sahilmahendrakar/cerebellum-cloud-cli/issues",
+    "privacyPolicyURL": "https://www.cerebellumlabs.ai/cloud/privacy/",
+    "termsOfServiceURL": "https://www.cerebellumlabs.ai/cloud/terms/",
+    "defaultPrompt": ["Deploy my fine-tuned model on Cerebellum Cloud and test it.", "Add my Cerebellum Cloud model to this project's .env file.", "Show my Cerebellum Cloud models and what they have cost."],
+    "brandColor": "#0B0C0E",
+    "brandColorDark": "#FFFFFF",
+    "composerIcon": "./assets/icon.png",
+    "composerIconDark": "./assets/icon-dark.png",
+    "logo": "./assets/logo.png"
+  }
+}

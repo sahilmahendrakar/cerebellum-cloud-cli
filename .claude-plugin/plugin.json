@@ -6,10 +6,15 @@
   "author": {
     "name": "Cerebellum Labs, Inc.",
     "email": "founders@cerebellumlabs.ai",
-    "url": "https://www.cerebellumlabs.ai/cloud/"
+    "url": "https://www.cerebellumlabs.ai/"
   },
   "homepage": "https://www.cerebellumlabs.ai/cloud/docs/",
   "repository": "https://github.com/sahilmahendrakar/cerebellum-cloud-cli",
   "license": "MIT",
-  "keywords": ["fine-tuning", "deploy", "inference", "openai-compatible", "lora", "gguf", "hugging-face"]
+  "keywords": ["fine-tuning", "deploy", "inference", "openai-compatible", "lora", "gguf", "hugging-face"],
+  "icon": "./assets/logo.png",
+  "documentationUrl": "https://www.cerebellumlabs.ai/cloud/docs/agents/",
+  "supportUrl": "https://github.com/sahilmahendrakar/cerebellum-cloud-cli/issues",
+  "privacyPolicyUrl": "https://www.cerebellumlabs.ai/cloud/privacy/",
+  "termsOfServiceUrl": "https://www.cerebellumlabs.ai/cloud/terms/"
 }
