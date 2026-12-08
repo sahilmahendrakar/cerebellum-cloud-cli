@@ -1,6 +1,6 @@
 """c2: the command-line tool for Cerebellum Cloud."""
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 # The distribution's name on PyPI: `pip install cerebellum-cloud` installs the commands c2 and cerebellum-cloud, and
 # `uvx cerebellum-cloud` runs c2 with nothing installed. Never `c2`: that name on PyPI belongs to another project.

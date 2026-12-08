@@ -3,6 +3,14 @@
 All notable changes to c2 are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.2.1 - 2026-12-08
+
+### Changed
+
+- `c2 guide`, `c2 guide deploy` and the skill tell an agent to ask which model to deploy when the person has not
+  named one, and to pick one itself only if the person says to. `acme/receipts-9b` in the examples stands for the
+  person's own repo.
+
 ## 0.2.0 - 2026-12-08
 
 ### Added
