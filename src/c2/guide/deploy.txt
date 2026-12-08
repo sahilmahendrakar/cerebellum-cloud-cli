@@ -8,6 +8,7 @@ Sources
                                                 signed https links need --name
   A local folder isn't supported yet: push it to a Hugging Face repo first.
   The model's name defaults to the repo's name; --name picks another.
+  If the person has not said which model to deploy, ask them first. Pick one only if they say to.
 
 What deploy prints
   detected, weights, engine, size, price, then status. The price is per 1M
@@ -48,9 +49,8 @@ Private or gated repos
   connects it, run the same deploy again. Ahead of time: c2 link huggingface.
 
 Running it again
-  The same source and name return the model that exists: never a second one.
-  After `failed`, the same command retries. Another source under a taken
-  name answers name_taken: pick a name with --name.
+  The same source and name return the model that exists: never a second one. After `failed`, the
+  same command retries. Another source under a taken name answers name_taken: pick one with --name.
 
 Listing and deleting
   c2 status                 every model, its status, size and price

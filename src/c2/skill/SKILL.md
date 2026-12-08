@@ -3,7 +3,7 @@ name: cerebellum-cloud
 description: Deploy and call a person's own fine-tuned LLM on Cerebellum Cloud (C^2), which serves it behind an OpenAI-compatible endpoint, with the c2 command-line tool. Use when the person has fine-tuned a model, or has a LoRA adapter, a GGUF file or a Hugging Face repo of their own weights, and wants it hosted, served, deployed or reachable through an OpenAI-compatible API; when they mention Cerebellum, Cerebellum Cloud or C^2; or when they want to call, test, debug or wire into an app a model deployed there, or check its usage and spend. Not for hosting another provider's stock base models.
 license: MIT
 metadata:
-  c2-version: "0.2.0"
+  c2-version: "0.2.1"
 ---
 
 # Cerebellum Cloud
@@ -40,8 +40,9 @@ c2 env receipts-9b --write .env         # endpoint, model name and a new key int
 c2 guide call                           # call it from code
 ```
 
-Use the person's repo in place of `acme/receipts-9b`. The model's name is the repo's name (`--name` picks
-another). If your tool stops long commands, `c2 guide deploy` says how to wait.
+Use the person's repo in place of `acme/receipts-9b`. If they haven't said which model to deploy, ask them for its
+Hugging Face repo before you deploy anything, and pick one yourself only if they tell you to. The model's name is
+the repo's name (`--name` picks another). If your tool stops long commands, `c2 guide deploy` says how to wait.
 
 ## Rules
 
@@ -67,6 +68,7 @@ another). If your tool stops long commands, `c2 guide deploy` says how to wait.
 
 These steps involve the person's account, money or choices, so c2 hands them over (exit 3) instead of doing them:
 
+- Choosing the model: when they haven't named one, ask which Hugging Face repo to deploy. Don't choose for them.
 - Signing in the first time: they approve a link (a new account signs up on the same page).
 - Adding credits: they pay through a checkout link. c2 never charges a card.
 - A private or gated Hugging Face repo: they connect Hugging Face once.

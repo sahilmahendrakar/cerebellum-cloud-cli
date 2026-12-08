@@ -1,7 +1,7 @@
 {
   "name": "cerebellum-cloud",
   "displayName": "Cerebellum Cloud",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Deploy a fine-tuned model on Cerebellum Cloud, test it, and call it with any OpenAI SDK, through the c2 CLI.",
   "author": {
     "name": "Cerebellum Labs, Inc.",
