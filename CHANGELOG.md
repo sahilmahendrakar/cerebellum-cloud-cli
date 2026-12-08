@@ -3,6 +3,21 @@
 All notable changes to c2 are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- A Codex plugin (`.codex-plugin/plugin.json`, with the marketplace file `.agents/plugins/marketplace.json`) and a
+  Gemini CLI extension (`gemini-extension.json`). Both carry the same skill as the Claude Code plugin, from the one
+  copy in `skills/`. The README's "Use it from an agent" has the install commands.
+- An icon for directory listings (`assets/`), and links to the docs, support, privacy policy and terms in the
+  Claude Code plugin's manifest.
+
+### Changed
+
+- The package's Homepage link on PyPI points to the site's front page. It pointed to the console, which sends a
+  visitor who isn't signed in to the sign-in page.
+
 ## 0.2.2 - 2026-12-08
 
 ### Added

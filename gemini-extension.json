@@ -1,0 +1,5 @@
+{
+  "name": "cerebellum-cloud",
+  "version": "0.2.2",
+  "description": "Deploy a fine-tuned model on Cerebellum Cloud, test it, and call it with any OpenAI SDK, through the c2 CLI."
+}

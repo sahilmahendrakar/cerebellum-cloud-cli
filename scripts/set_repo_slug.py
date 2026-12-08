@@ -18,6 +18,7 @@ FILES = (
     "README.md",
     "pyproject.toml",
     os.path.join(".claude-plugin", "plugin.json"),
+    os.path.join(".codex-plugin", "plugin.json"),
     os.path.join("docs", "agent-packaging.md"),
 )
 SLUG_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$")
