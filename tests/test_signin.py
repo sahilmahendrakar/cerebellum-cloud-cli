@@ -419,6 +419,68 @@ class TerminalSignIn(CliTest):
         for secret in list(self.stub.keys) + list(self.stub.devices):
             self.assertNotIn(secret, text)
 
+    def fake_browser(self) -> tuple:
+        """A stand-in for the browser: a script that writes the link it was given into a file."""
+        seen = os.path.join(self.tmp, "browser-opened")
+        script = os.path.join(self.tmp, "fake-browser")
+        with open(script, "w") as f:
+            f.write(f'#!/bin/sh\nprintf "%s" "$1" > "{seen}"\n')
+        os.chmod(script, 0o700)
+        return script, seen
+
+    def test_person_at_a_terminal_gets_the_page_opened(self) -> None:
+        script, seen = self.fake_browser()
+        self.stub.approve_after_polls = 2
+        code, text = self.in_pty("whoami", env=self.person_env(C2_NO_BROWSER="", BROWSER=script))
+        self.assertEqual(code, 0, text)
+        self.assertIn("Sign in to Cerebellum Cloud: press Approve on the page that opened in your browser.", text)
+        self.assertIn("If no page opened, open this link:", text)
+        link = next((ln for ln in text.splitlines() if "/cloud/device/?code=" in ln), "")
+        self.assertRegex(link, r"^  https://www\.cerebellumlabs\.ai/cloud/device/\?code=[A-Z]{4}-[A-Z]{4}$")  # still printed
+        with open(seen) as f:
+            self.assertEqual(f.read(), link.strip())
+        self.assertIn("account: ada@example.com", text)
+
+    def test_no_browser_when_asked_not_to(self) -> None:
+        script, seen = self.fake_browser()
+        self.stub.approve_after_polls = 1
+        code, text = self.in_pty("whoami", env=self.person_env(C2_NO_BROWSER="1", BROWSER=script))
+        self.assertEqual(code, 0, text)
+        self.assertIn("Sign in to Cerebellum Cloud: open this link and press Approve.", text)
+        self.assertFalse(os.path.exists(seen))
+
+    def test_an_agent_on_a_terminal_never_opens_a_browser(self) -> None:
+        script, seen = self.fake_browser()
+        for marker in ({"CLAUDECODE": "1"}, {"CI": "true"}, {"AI_AGENT": "aider"}):
+            env = self.person_env(C2_NO_BROWSER="", BROWSER=script)
+            env.update(marker)
+            code, text = self.in_pty("whoami", env=env)
+            self.assertEqual(code, 3, text)
+            self.assertIn("status: needs_person", text)
+            self.assertNotIn("\x1b]8;;", text)
+            self.assertFalse(os.path.exists(seen), marker)
+
+    def test_no_browser_without_a_terminal_or_with_json(self) -> None:
+        script, seen = self.fake_browser()
+        env = self.person_env(C2_NO_BROWSER="", BROWSER=script)
+        r = self.c2("whoami", env=env)  # pipes, not a terminal
+        self.assertEqual(r.code, 3, r.out + r.err)
+        self.assertFalse(os.path.exists(seen))
+        code, text = self.in_pty("whoami", "--json", env=env)
+        self.assertEqual(code, 3, text)
+        self.assertFalse(os.path.exists(seen))
+
+    def test_link_is_clickable_where_the_terminal_can(self) -> None:
+        self.stub.approve_after_polls = 1
+        code, text = self.in_pty("whoami", env=self.person_env(TERM_PROGRAM="iTerm.app", TERM="xterm-256color"))
+        self.assertEqual(code, 0, text)
+        self.assertRegex(text, r"\x1b\]8;;(https://www\.cerebellumlabs\.ai/cloud/device/\?code=[A-Z]{4}-[A-Z]{4})\x1b\\\1\x1b\]8;;\x1b\\")
+        self.stub.approve_after_polls = 1
+        self.c2("logout", env=self.person_env())
+        code, text = self.in_pty("whoami", env=self.person_env(TERM_PROGRAM="Apple_Terminal", TERM="xterm-256color"))
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("\x1b]8;;", text)
+
     def test_approval_after_the_command_budget_still_signs_in(self) -> None:
         # the clock is shortened: a 4 s command budget stands for the real 50 s, approval at ~7 s for one at ~60 s
         self.stub.device_interval = 1

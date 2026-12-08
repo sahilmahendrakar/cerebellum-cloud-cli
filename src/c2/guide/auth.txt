@@ -14,7 +14,8 @@ Signing in by link
   type the code. Once they say it is approved, run the same command again: it
   collects the key, says which account it signed in as, and carries on. If
   the link expires, the next run prints a new one. A person at a terminal
-  sees the link and code, and c2 waits for the approval in the same run.
+  sees the link and code, c2 opens the page in their browser and waits for
+  the approval in the same run. c2 never opens a browser for an agent.
   If sign-in by link is off (management_api_off), use C2_API_KEY (below).
 
 What the key can do
@@ -52,3 +53,4 @@ Settings
   C2_API_URL      another API (https only; http only for localhost)
   C2_CONFIG_DIR   where credentials.json lives
   C2_DEBUG=1      method, path, status, request id and timing on stderr
+  C2_NO_BROWSER=1 a person's sign-in prints the link and opens no browser

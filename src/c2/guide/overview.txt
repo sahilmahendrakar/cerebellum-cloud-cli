@@ -1,7 +1,8 @@
 c2 {version}: deploy fine-tuned models on Cerebellum Cloud and call them with any OpenAI SDK.
 
-Install with `pip install {dist}` (Python 3.9 or later); the command is `c2`.
-With nothing installed, write `uvx {dist}` in place of `c2`.
+Install with `pipx install {dist}` or `uv tool install {dist}`
+(Python 3.9 or later; `pip install {dist}` inside a virtual environment).
+The command is `c2`. With nothing installed, write `uvx {dist}` in place of `c2`.
 
 The five commands
   c2 deploy acme/receipts-9b            inspect a Hugging Face repo and start the deploy

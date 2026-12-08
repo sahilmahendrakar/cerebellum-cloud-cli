@@ -79,7 +79,8 @@ class CliTest(unittest.TestCase):
 
     def env(self, **extra: str) -> Dict[str, str]:
         base = {"C2_API_URL": self.stub.url, "C2_CONFIG_DIR": self.cfg, "HOME": self.home, "USERPROFILE": self.home,
-                "CLAUDECODE": "1", "GIT_CONFIG_NOSYSTEM": "1"}
+                "CLAUDECODE": "1", "GIT_CONFIG_NOSYSTEM": "1",
+                "C2_NO_BROWSER": "1"}  # a test never opens a browser on the machine that runs it
         base.update(extra)
         return clean_env(**{k: v for k, v in base.items() if v is not None})
 

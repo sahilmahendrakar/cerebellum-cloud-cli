@@ -3,7 +3,7 @@ name: cerebellum-cloud
 description: Deploy and call a person's own fine-tuned LLM on Cerebellum Cloud (C^2), which serves it behind an OpenAI-compatible endpoint, with the c2 command-line tool. Use when the person has fine-tuned a model, or has a LoRA adapter, a GGUF file or a Hugging Face repo of their own weights, and wants it hosted, served, deployed or reachable through an OpenAI-compatible API; when they mention Cerebellum, Cerebellum Cloud or C^2; or when they want to call, test, debug or wire into an app a model deployed there, or check its usage and spend. Not for hosting another provider's stock base models.
 license: MIT
 metadata:
-  c2-version: "0.1.0"
+  c2-version: "0.1.1"
 ---
 
 # Cerebellum Cloud
@@ -22,7 +22,8 @@ yet: ask the person to push it to a Hugging Face repo first.
 
 ## Running c2
 
-Run `c2` when it is on the PATH. Install it with `pip install cerebellum-cloud` (Python 3.9 or later); the command
+Run `c2` when it is on the PATH. Install it with `pipx install cerebellum-cloud` or `uv tool install cerebellum-cloud`
+(Python 3.9 or later; plain `pip install cerebellum-cloud` only inside a virtual environment); the command
 is `c2`. With nothing installed, write `uvx cerebellum-cloud` in place of `c2` (`uvx cerebellum-cloud guide`): uvx
 runs it without installing it. The package is `cerebellum-cloud`: a package named `c2` on PyPI is another project.
 The `next:` lines c2 prints already use the form you ran.
