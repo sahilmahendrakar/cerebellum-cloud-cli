@@ -59,7 +59,41 @@ gitignore: .env is ignored
 next: c2 guide call
 ```
 
-While `--wait` runs, progress goes to stderr. Without `--wait`, `c2 deploy` returns once the API has read the
+That is the plain output: what an agent, a pipe, CI or `--json` gets, and it never changes shape. A person at a
+terminal gets the same facts laid out to read, with each step of the deploy ticking off as it happens:
+
+![c2 deploy and c2 invoke at a terminal](https://raw.githubusercontent.com/sahilmahendrakar/cerebellum-cloud-cli/main/docs/terminal.gif)
+
+```console
+$ c2 deploy acme/receipts-9b
+
+Deploying acme/receipts-9b
+
+  ✓ Reading the model                             3s
+  ✓ Copying weights · 18.1 GB                     1m 12s
+  ✓ Checking the files                            9s
+  ✓ Starting the engine                           58s
+  ✓ Warming up                                    1m 30s
+
+✓ receipts-9b is ready in 3m 52s
+
+  Model        full fine-tune of Qwen3.5 9B (9.65B parameters)
+  Weights      safetensors, bf16, 18.1 GB
+  Engine       vLLM
+  Size         Small
+  Price        $0.75 in, $2.25 out per 1M tokens
+  Endpoint     https://api.cerebellumlabs.ai/v1
+
+  Try it          c2 invoke receipts-9b "Say hello"
+  Add to an app   c2 env receipts-9b --write .env
+```
+
+At a terminal `c2 deploy` stays until the model is ready (`--no-wait` returns once the deploy has started, and
+Ctrl-C stops watching, never the deploy), `c2 invoke` writes the answer as it arrives, and links are clickable. c2
+shows this only when stdout and stderr are both a terminal and no coding agent or CI is detected. `NO_COLOR=1`
+removes the color, and `C2_PLAIN=1` gives a person the plain output too.
+
+While `--wait` runs, plain progress goes to stderr. Without `--wait`, `c2 deploy` returns once the API has read the
 model (within its 50-second budget, usually well under it) and `c2 status receipts-9b --wait` picks the deploy up. Your app then calls the model with any OpenAI SDK, using the
 three variables in `.env`; `c2 guide call` shows the code.
 
@@ -125,6 +159,8 @@ No c2 flag takes a key, so a key never ends up in a command line or shell histor
 | `C2_API_URL` | The API base URL. https only, except for localhost. |
 | `C2_CONFIG_DIR` | Where the sign-in key is saved. |
 | `C2_DEBUG=1` | Method, path, status, request id and timing of each request on stderr. |
+| `C2_PLAIN=1` | The plain output at a terminal too: no color, no spinner, `label: value` lines and `next:`. |
+| `NO_COLOR=1` | The layout for a person without color ([no-color.org](https://no-color.org)). |
 | `C2_NO_BROWSER=1` | Sign-in at a terminal prints the link and opens no browser. `BROWSER=none` does the same. |
 
 ## Exit codes say what to do next

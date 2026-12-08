@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, Iterator, Optional
 from urllib.parse import urlsplit
 
-from c2 import __version__, browser, lock
+from c2 import __version__, browser, lock, ui
 from c2.agent import device_name, known_agent
 from c2.credentials import UnsafeFile, ensure_dir
 from c2.fmt import minutes, parse_time
@@ -98,7 +98,10 @@ def save(ctx: Ctx, body: Dict[str, Any]) -> str:
                    next=["guide", "auth"], hint="Fix the config folder (or set C2_CONFIG_DIR), then sign in again.") from None
     # who approved it: a stranger who was passed the link and approved it with their own account shows up here at once
     who = f" as {entry['email']}" if entry["email"] else ""
-    ctx.printer.note(f"Signed in{who}. The key is saved in {ctx.credentials.path}.")
+    if ctx.printer.fancy:
+        ctx.printer.done(f"Signed in{who}", f"key saved in {ui.tilde(str(ctx.credentials.path))}")
+    else:
+        ctx.printer.note(f"Signed in{who}. The key is saved in {ctx.credentials.path}.")
     return key
 
 
@@ -326,7 +329,22 @@ def _start_lock(ctx: Ctx) -> Iterator[None]:
 def _poll_at_terminal(ctx: Ctx, p: Dict[str, Any]) -> str:
     pr = ctx.printer
     pr.hyperlinks = browser.supports_hyperlinks(ctx.env, pr.err)
-    if browser.open_link(p["link"], ctx.env):
+    opened = browser.open_link(p["link"], ctx.env)
+    expires = minutes(p["expires_at"] - time.time())
+    if pr.fancy:
+        # the same words, laid out for a person: a title, what to do, the link by itself, then a spinner for the wait
+        pr.title("Sign in to Cerebellum Cloud")
+        if opened:
+            pr.progress("Press Approve on the page that opened in your browser.")
+            pr.progress("If no page opened, open this link:")
+        else:
+            pr.progress("Open this link and press Approve:")
+        pr.progress_link(p["link"])
+        if p.get("user_code"):
+            pr.progress(f"Code: {p['user_code']} (if the page asks for it)")
+        with pr.waiting(f"Waiting for approval (the link expires in {expires}; Ctrl-C to stop)"):
+            return _await_approval(ctx, p)
+    if opened:
         pr.progress("Sign in to Cerebellum Cloud: press Approve on the page that opened in your browser.")
         pr.progress("If no page opened, open this link:")
     else:
@@ -334,7 +352,11 @@ def _poll_at_terminal(ctx: Ctx, p: Dict[str, Any]) -> str:
     pr.progress_link(p["link"])
     if p.get("user_code"):
         pr.progress(f"  Code: {p['user_code']} (if the page asks for it)")
-    pr.progress(f"Waiting for the approval (the link expires in {minutes(p['expires_at'] - time.time())}; Ctrl-C to stop)...")
+    pr.progress(f"Waiting for the approval (the link expires in {expires}; Ctrl-C to stop)...")
+    return _await_approval(ctx, p)
+
+
+def _await_approval(ctx: Ctx, p: Dict[str, Any]) -> str:
     interval = float(p["interval"])
     # The person has until the link expires, however long that is next to the command's own budget; once they
     # approve, the command starts with a fresh budget of its own.
@@ -382,6 +404,7 @@ def logout(ctx: Ctx) -> Result:
             why = e.code
         forget(ctx)
         r.add("signed_out", "yes, the saved key was removed")
+        r.human.update(headline=("ok", "Signed out", ""), skip=("signed_out",))
         r.add("revoked", "yes" if revoked else f"no ({why}); revoke it on the Keys page")
         r.data = {"revoked": revoked, "removed": True}
     if ctx.env.get("C2_API_KEY", "").strip():
@@ -404,6 +427,12 @@ def login(ctx: Ctx) -> Result:
 
     r = Result(status="signed_in", next=["status"])
     r.add("signed_in", f"yes, through {ctx.key_source}")
+    email = acct.get("email") if isinstance(acct, dict) else None
+    if ctx.signed_in_once:  # the sign-in just said so
+        r.human["skip"] = ("signed_in", "account")
+    else:
+        r.human.update(headline=("ok", "Signed in" + (f" as {clean(email, 200)}" if isinstance(email, str) else ""), ""),
+                       skip=("signed_in", "account"))
     account_lines(r, acct if isinstance(acct, dict) else {})
     r.data["account"] = acct
     return r

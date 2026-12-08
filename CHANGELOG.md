@@ -3,6 +3,28 @@
 All notable changes to c2 are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.2.0 - 2026-12-08
+
+### Added
+
+- A new look for a person at a terminal. `c2 deploy` shows each step as it happens, with a spinner and a clock,
+  a progress bar while the weights copy, and a check mark and the time when a step is done. Results are a
+  headline, aligned facts and the commands to run next, in place of `label: value` lines. Lists are tables with a
+  colored status. Errors lead with what went wrong. `--help` has color.
+- `c2 invoke` writes the answer as it arrives, under a spinner that says whether the model is waking, and shows
+  the tokens, cost and time to the first token dimmed below it, apart from the answer.
+- Every link c2 prints at a terminal is clickable where the terminal draws links (the endpoint, checkout and
+  Hugging Face links as well as the sign-in link).
+- `C2_PLAIN=1` gives a person the plain output; `NO_COLOR=1` keeps the layout without color. `TERM=dumb` is plain.
+
+### Changed
+
+- At a terminal, `c2 deploy` stays until the model is ready, as with `--wait`. `--no-wait` returns once the
+  deploy has started. Ctrl-C stops watching, never the deploy.
+- Nothing changes for agents, pipes, CI and `--json`: the plain lines, the `next:` line, the JSON and the exit
+  codes are the same bytes as before. c2 uses the new look only when stdout and stderr are both a terminal and no
+  coding agent or CI is detected.
+
 ## 0.1.1 - 2026-12-08
 
 ### Added

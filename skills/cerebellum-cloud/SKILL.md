@@ -3,7 +3,7 @@ name: cerebellum-cloud
 description: Deploy and call a person's own fine-tuned LLM on Cerebellum Cloud (C^2), which serves it behind an OpenAI-compatible endpoint, with the c2 command-line tool. Use when the person has fine-tuned a model, or has a LoRA adapter, a GGUF file or a Hugging Face repo of their own weights, and wants it hosted, served, deployed or reachable through an OpenAI-compatible API; when they mention Cerebellum, Cerebellum Cloud or C^2; or when they want to call, test, debug or wire into an app a model deployed there, or check its usage and spend. Not for hosting another provider's stock base models.
 license: MIT
 metadata:
-  c2-version: "0.1.1"
+  c2-version: "0.2.0"
 ---
 
 # Cerebellum Cloud

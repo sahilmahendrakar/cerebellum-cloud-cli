@@ -10,9 +10,12 @@ from __future__ import annotations
 import json
 import shlex
 import sys
+import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Union
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Union
 
+from c2 import ui
 from c2.text import clean, clean_block, redact, strip_controls
 
 # Exit codes (README "Exit codes").
@@ -45,6 +48,8 @@ class Line:
     label: str
     value: Union[str, List[str]]  # a list: a block, its first line after the label, the rest indented
     raw: bool = False  # a value c2 composed itself (a command, a table row): placed as is
+    kind: str = ""  # "table" or "block" for a list value; only the layout for a person reads it
+    cells: Optional[List[List[str]]] = None  # a table's cleaned cells, header first
 
 
 @dataclass
@@ -56,6 +61,7 @@ class Result:
     next: Optional[Cmd] = None
     person: Optional[Dict[str, str]] = None  # {"ask": ..., "link": ...}
     error: Optional[Dict[str, Any]] = None  # {"code": ..., "message": ..., ...}
+    human: Dict[str, Any] = field(default_factory=dict)  # hints for the layout a person sees (ui.render); never printed
 
     def add(self, label: str, value: object, limit: int = 300) -> Result:
         text = clean(value, limit)
@@ -69,7 +75,7 @@ class Result:
 
     def add_block(self, label: str, value: object, max_lines: int = 20, max_chars: int = 2000) -> int:
         lines, cut = clean_block(value, max_lines, max_chars)
-        self.lines.append(Line(label, lines or [""]))
+        self.lines.append(Line(label, lines or [""], kind="block"))
         return cut
 
     def add_table(self, label: str, rows: List[List[str]]) -> None:
@@ -77,7 +83,7 @@ class Result:
         cells = [[clean(c, 60) for c in row] for row in rows]
         widths = [max(len(r[i]) for r in cells) for i in range(len(cells[0]))] if cells else []
         out = ["  ".join(c.ljust(widths[i]) for i, c in enumerate(r)).rstrip() for r in cells]
-        self.lines.append(Line(label, ["", *out]))
+        self.lines.append(Line(label, ["", *out], kind="table", cells=cells))
 
 
 class Exit(Exception):
@@ -99,14 +105,101 @@ def fail(code: str, message: str, *, exit: int = FAILED, next: Optional[Cmd] = N
 
 
 class Printer:
-    """Writes Results (stdout) and progress (stderr). ``prefix`` is how next: commands start (``c2``, or uvx and the distribution)."""
+    """Writes Results (stdout) and progress (stderr). ``prefix`` is how next: commands start (``c2``, or uvx and the distribution).
 
-    def __init__(self, json_mode: bool, prefix: str = "c2", out: Any = None, err: Any = None):
+    ``term`` says what the terminal can show. The default is plain: the contract above, for agents, pipes and CI.
+    For a person at a terminal (``term.fancy``) the same Results are laid out by ui.render, and progress is a live
+    line (``spin``, ``steps``) instead of printed lines.
+    """
+
+    def __init__(self, json_mode: bool, prefix: str = "c2", out: Any = None, err: Any = None, term: Optional[ui.Term] = None):
         self.json_mode = json_mode
         self.prefix = prefix
         self.out = out or sys.stdout
         self.err = err or sys.stderr
-        self.hyperlinks = False  # set for a person's terminal that draws OSC 8 links (c2.browser.supports_hyperlinks)
+        self.term = term if term is not None and not json_mode else ui.Term()
+        self.hyperlinks = self.term.links  # a person's terminal that draws OSC 8 links (c2.browser.supports_hyperlinks)
+        self.fancy = self.term.fancy
+        self.style = ui.Style(self.term)
+        self.live: Optional[ui.Live] = ui.Live(self.err, self.term, redact) if self.fancy else None
+        self._steps: Optional[ui.Steps] = None
+        self.self_cmd: Sequence[Any] = ()  # the command being run, so "run again" can be said in words
+        self._tail = "\n"  # how what a person has on screen ends, so blank lines are never doubled
+
+    # ---------------------------------------------------------------------------------------------- for a person
+
+    @property
+    def steps(self) -> ui.Steps:
+        """The live checklist of a deploy. Only when ``fancy``."""
+        if self._steps is None:
+            assert self.live is not None
+            self._steps = ui.Steps(lambda text: self._write(self.err, text), self.gap, self.live, self.style)
+        return self._steps
+
+    def spin(self, text: str, delay: float = 0.25) -> None:
+        """A spinner with ``text`` and, after a moment, a clock, until the next ``spin``, ``unspin`` or the result."""
+        if self.live is None:
+            return
+        self.gap()
+        started, s, text = time.monotonic(), self.style, clean(text, 120)
+
+        def line() -> str:
+            waited = time.monotonic() - started
+            return f"  {s.accent(s.frame())} {text}" + (f"  {s.dim(ui.clock(waited))}" if waited >= 2 else "")
+
+        self.live.set(line, delay)
+
+    def unspin(self) -> None:
+        if self.live is not None:
+            self.live.clear()
+
+    def answer(self) -> ui.Stream:
+        """Where a model's answer is written as it arrives. Only when ``fancy``."""
+        return ui.Stream(lambda text: self._write(self.out, text), self.gap, self.term.width())
+
+    def gap(self) -> None:
+        """One blank line between what is on the screen and what comes next (none when one is there already)."""
+        if self.fancy and not self._tail.endswith("\n\n"):
+            self._write(self.err, "\n" if self._tail.endswith("\n") else "\n\n")
+
+    @contextmanager
+    def waiting(self, text: str) -> Iterator[None]:
+        """A spinner for a wait in the middle of a command (a sign-in). What was on the live line before comes back
+        after, with its clock started again."""
+        if self.live is None:
+            yield
+            return
+        before = self.live.line
+        self.spin(text, delay=0)
+        try:
+            yield
+        finally:
+            if self._steps is not None and self._steps.label:
+                self._steps.started = time.monotonic()
+            if before is not None:
+                self.gap()
+                self.live.set(before)
+            else:
+                self.live.clear()
+
+    def done(self, text: str, tail: str = "") -> None:
+        """A step that finished, for a person: a check, the text, and a dim tail. Only when ``fancy``."""
+        s = self.style
+        head, tail = f"  {s.ok(s.ok_mark)} {clean(text, 300)}", clean(tail, 300)
+        if tail:  # beside the text when it fits, under it when it does not: a wrapped path is hard to read
+            fits = ui.visible_len(head) + 2 + len(tail) <= self.term.width()
+            head += f"  {s.dim(tail)}" if fits else f"\n    {s.dim(tail)}"
+        self._write(self.err, head + "\n")
+
+    def title(self, text: str) -> None:
+        """A bold line that says what is happening, with a blank line on both sides. Only when ``fancy``."""
+        self.gap()
+        self._write(self.err, self.style.bold(clean(text, 200)) + "\n\n")
+
+    def close(self) -> None:
+        """Ends the live line and gives the cursor back. Safe to call twice."""
+        if self.live is not None:
+            self.live.close()
 
     def command(self, cmd: Optional[Cmd]) -> str:
         if not cmd:
@@ -117,6 +210,9 @@ class Printer:
         if self.json_mode:
             return
         indent = " " * min(8, len(message) - len(message.lstrip(" ")))  # c2's own indent, kept; the text is cleaned
+        if self.fancy:
+            self._write(self.err, "  " + indent + self.style.linkify(clean(message, 300)) + "\n")
+            return
         self._write(self.err, indent + clean(message, 300) + "\n")
 
     def progress_link(self, link: str, indent: str = "  ") -> None:
@@ -124,6 +220,10 @@ class Printer:
         if self.json_mode:
             return
         text = clean(link, 2000)
+        if self.fancy:
+            self.gap()
+            self._write(self.err, f"  {self.style.link(text)}\n\n")
+            return
         if self.hyperlinks:
             from c2.browser import hyperlink
             text = hyperlink(text)
@@ -131,6 +231,10 @@ class Printer:
 
     def note(self, message: str) -> None:
         """A one-line note on stderr, in text and JSON mode alike (it never mixes with the JSON on stdout)."""
+        if self.fancy:
+            self.gap()
+            self._write(self.err, "\n".join(f"  {self.style.dim(x)}" for x in ui.wrap(clean(message, 400), self.term.width() - 4)) + "\n")
+            return
         self._write(self.err, "note: " + clean(message, 400) + "\n")
 
     def debug(self, message: str) -> None:
@@ -142,6 +246,16 @@ class Printer:
 
     def emit(self, r: Result) -> int:
         nxt = self.command(r.next)
+        if self.fancy:
+            if self._steps is not None:
+                self._steps.end("failed" if r.error and r.error.get("code") != "interrupted" else "left")
+            self.unspin()
+            text = ui.render(r, self.style, nxt, list(r.next or ["guide"]), self.self_cmd, self.term.width())
+            if text:
+                self.gap()
+                self._write(self.out, text)
+            self.close()
+            return r.exit
         if self.json_mode:
             obj: Dict[str, Any] = {"ok": r.exit == OK, "status": r.status}
             obj.update(r.data)
@@ -167,6 +281,10 @@ class Printer:
         return r.exit
 
     def _write(self, stream: Any, text: str) -> None:
+        if self.live is not None:
+            self._tail = (self._tail + text)[-2:]
+            self.live.write(stream, redact(text))
+            return
         try:
             stream.write(redact(text))
             stream.flush()
