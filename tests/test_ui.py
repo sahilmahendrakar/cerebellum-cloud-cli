@@ -11,6 +11,7 @@ import re
 import sys
 import unittest
 from typing import Any, Callable, List, Optional
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
@@ -58,6 +59,11 @@ PERSON = {"TERM": "xterm-256color"}
 
 
 class Detect(unittest.TestCase):
+    def setUp(self) -> None:  # these are the rules everywhere; the Windows console has its own tests below
+        patch = mock.patch.object(ui, "_WINDOWS", False)
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def detect(self, env: Optional[dict] = None, json_mode: bool = False, agent: Optional[str] = None,
                out: Any = None, err: Any = None) -> ui.Term:
         return ui.detect(PERSON if env is None else env, json_mode, agent, out or FakeTTY(), err or FakeTTY())
@@ -67,6 +73,16 @@ class Detect(unittest.TestCase):
         self.assertTrue(t.fancy)
         self.assertEqual(t.colors, 256)
         self.assertTrue(t.unicode)
+
+    def test_a_windows_console_that_reads_escapes_is_fancy(self) -> None:
+        with mock.patch.object(ui, "_WINDOWS", True), mock.patch.object(ui, "_enable_windows_vt", return_value=True):
+            t = self.detect()
+        self.assertTrue(t.fancy)
+        self.assertEqual(t.colors, 1 << 24)
+
+    def test_a_windows_console_that_does_not_is_plain(self) -> None:
+        with mock.patch.object(ui, "_WINDOWS", True), mock.patch.object(ui, "_enable_windows_vt", return_value=False):
+            self.assertEqual(self.detect(), ui.Term())
 
     def test_plain_whenever_it_is_not_safe(self) -> None:
         cases = {
@@ -111,9 +127,10 @@ class Detect(unittest.TestCase):
         self.assertTrue(self.detect(out=FakeTTY(encoding="utf-8")).unicode)
 
     def test_links_only_where_the_terminal_draws_them(self) -> None:
-        self.assertTrue(self.detect(env={**PERSON, "TERM_PROGRAM": "iTerm.app"}).links)
+        # Windows Terminal draws them on every system (it also hosts WSL), so this holds on each CI machine
+        self.assertTrue(self.detect(env={**PERSON, "WT_SESSION": "1"}).links)
         self.assertFalse(self.detect(env={**PERSON, "TERM_PROGRAM": "Apple_Terminal"}).links)
-        self.assertFalse(self.detect(env={**PERSON, "TERM_PROGRAM": "iTerm.app", "TMUX": "/tmp/x"}).links)
+        self.assertFalse(self.detect(env={**PERSON, "WT_SESSION": "1", "TMUX": "/tmp/x"}).links)
 
 
 class Styles(unittest.TestCase):

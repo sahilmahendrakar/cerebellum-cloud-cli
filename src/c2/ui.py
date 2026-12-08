@@ -71,6 +71,9 @@ def _encodes(stream: Any, sample: str) -> bool:
         return False
 
 
+_WINDOWS = os.name == "nt"
+
+
 def _enable_windows_vt() -> bool:
     """Windows: ask the console to read escape sequences (Windows 10 and later do). False when it can't."""
     try:
@@ -96,11 +99,11 @@ def detect(env: Mapping[str, str], json_mode: bool, agent: Optional[str], out: A
         return Term()
     if not (_isatty(out) and _isatty(err)):
         return Term()
-    if os.name == "nt" and not _enable_windows_vt():
+    if _WINDOWS and not _enable_windows_vt():
         return Term()
     if env.get("NO_COLOR", ""):
         colors = 0
-    elif env.get("COLORTERM", "").lower() in ("truecolor", "24bit") or os.name == "nt":
+    elif env.get("COLORTERM", "").lower() in ("truecolor", "24bit") or _WINDOWS:
         colors = 1 << 24
     elif "256" in env.get("TERM", ""):
         colors = 256
