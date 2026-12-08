@@ -3,6 +3,24 @@
 All notable changes to c2 are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## 0.2.2 - 2026-12-08
+
+### Added
+
+- `c2 deploy` and `c2 inspect` take `s3://bucket/path` and `gs://bucket/path`: a folder with the model's files, one
+  archive, or one file. c2 makes read-only signed links (12 hours) by running your own `aws` or `gcloud` CLI on
+  your machine. It never reads, prints or stores a credential, and never prints a link. The model is named after
+  the last part of the path unless `--name` is given. New error code `bucket_error` (the CLI is missing or not
+  signed in, or the path holds no files, or more than 64).
+- `c2 keys create NAME --show` prints a new inference key once, only to a person at a terminal. With a coding
+  agent, in CI, with `--json`, or without a terminal on stdin, stdout and stderr, it is a usage error and no key
+  is made. If the key can't be printed, it is revoked.
+
+### Changed
+
+- `c2 guide`, `c2 guide deploy`, `c2 guide auth`, `c2 guide errors` and the skill cover bucket paths and `--show`
+  (agents never run `--show`, and never ask for cloud credentials).
+
 ## 0.2.1 - 2026-12-08
 
 ### Changed

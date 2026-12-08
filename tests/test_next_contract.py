@@ -104,7 +104,7 @@ class EveryNextIsRunnable(CliTest):
         # every command, model ready
         for args in (["status"], ["status", "receipts-9b"], ["status", "receipts-9b", "--wait"], ["invoke", "receipts-9b", "hi"],
                      ["env", "receipts-9b"], ["env", "receipts-9b", "--write", ".env"], ["logs", "receipts-9b"], ["logs", "receipts-9b", "--errors"],
-                     ["usage"], ["whoami"], ["link", "hf"], ["keys", "list"], ["keys", "create", "app", "--write", "app.env"],
+                     ["usage"], ["whoami"], ["link", "hf"], ["keys", "list"], ["keys", "create", "app", "--write", "app.env"], ["keys", "create", "app", "--show"],
                      ["billing"], ["billing", "add", "25"], ["guide"], ["guide", "deploy"], ["guide", "call"], ["guide", "errors"],
                      ["guide", "auth"], ["--help"], ["deploy", "--help"], ["--version"], ["inspect", "acme/receipts-9b-GGUF"],
                      ["inspect", "acme/blocked-9b"], ["inspect", "acme/mistral-review"], ["inspect", "acme/slow-9b"], ["inspect", LINK],

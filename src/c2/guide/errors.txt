@@ -1,9 +1,8 @@
 c2 {version} guide: errors
 
-A failure prints `error: CODE`, `message:` and one `next:` line; run next:.
-With `ask:` it needs a person (exit 3). Branch on the code, not the message.
-If the same code comes back twice, stop and show the person error: and
-request_id:. An `again:` line: run your own command again (it isn't shown).
+A failure prints `error: CODE`, `message:` and one `next:` line; run next:. With `ask:` it needs a
+person (exit 3). Branch on the code, not the message. If the same code comes back twice, stop and
+show the person error: and request_id:. An `again:` line: run your own command again (not shown).
 
 Sign-in and keys
   not_signed_in, invalid_api_key  next: signs in again by link
@@ -26,6 +25,7 @@ Deploying (the API's status needs_review is no error: ask the person first)
   insufficient_credits, model_paused   the person adds credits at the link
   deploy_failed        step: says where; next: retries (or contact: us)
   capacity             full for now: run the same command in a few hours
+  bucket_error         an s3:// or gs:// path: hint: says why (aws or gcloud sign-in, or the path)
   model_not_found      no such model: c2 status lists them
   Blockers: gguf_only gguf_layout remote_code no_chat_template no_safetensors
   too_large lora_rank lora_added_tokens unreadable private_no_access unknown

@@ -136,6 +136,23 @@ def _isatty(stream: Any) -> bool:
         return False
 
 
+def why_not_a_person(env: Mapping[str, str], json_mode: bool) -> Optional[str]:
+    """None for a person at a terminal: no coding agent and not CI (``detect_agent`` answers ``ci`` there), not
+    ``--json``, and stdin, stdout and stderr all terminals. Otherwise the reason, as words for a message. C2_PLAIN
+    and TERM=dumb change only the layout: a person there is still a person."""
+    agent = detect_agent(env)
+    if agent == "ci":
+        return "this is CI"
+    if agent is not None:
+        return "a coding agent was detected"
+    if json_mode:
+        return "--json was given"
+    for name, stream in (("stdin", sys.stdin), ("stdout", sys.stdout), ("stderr", sys.stderr)):
+        if not _isatty(stream):
+            return f"{name} isn't a terminal"
+    return None
+
+
 def make_printer(json_mode: bool, env: Mapping[str, str]) -> Printer:
     term = ui.detect(env, json_mode, detect_agent(env), sys.stdout, sys.stderr)
     return Printer(json_mode, prefix=launcher(env), term=term)

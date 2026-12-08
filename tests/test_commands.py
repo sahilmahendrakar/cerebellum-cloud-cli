@@ -221,7 +221,7 @@ class Deploy(Signed):
             r = self.run_c2("deploy", src)
             self.assertEqual(r.code, 2, src)
             self.assertContract(r)
-            self.assertIn("push it to a Hugging Face repo or give download links", r.field("message") or "")
+            self.assertIn("push it to a Hugging Face repo, or give an s3:// or gs:// path or download links", r.field("message") or "")
         self.assertEqual(self.stub.seen("POST", "/v1/models"), [])
 
     def test_name_and_revision_go_to_the_api(self) -> None:
@@ -663,6 +663,9 @@ class Usage(CliTest):
             (["delete"], "c2 delete --help"),
             (["link", "github"], "c2 link --help"),
             (["keys", "create", "prod"], "c2 keys --help"),
+            (["keys", "create", "prod", "--show", "--write", ".env"], "c2 keys --help"),
+            (["keys", "list", "--show"], "c2 keys --help"),
+            (["keys", "create", "prod", "--show"], "c2 keys create prod --write .env"),  # an agent: never shown
             (["keys"], "c2 keys --help"),
             (["billing", "add", "ten"], "c2 billing --help"),
             (["guide", "nope"], "c2 guide --help"),

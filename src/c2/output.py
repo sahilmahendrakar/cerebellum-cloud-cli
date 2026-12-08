@@ -62,6 +62,7 @@ class Result:
     person: Optional[Dict[str, str]] = None  # {"ask": ..., "link": ...}
     error: Optional[Dict[str, Any]] = None  # {"code": ..., "message": ..., ...}
     human: Dict[str, Any] = field(default_factory=dict)  # hints for the layout a person sees (ui.render); never printed
+    printed: bool = False  # already on the screen (Printer.reveal): emit prints nothing more
 
     def add(self, label: str, value: object, limit: int = 300) -> Result:
         text = clean(value, limit)
@@ -245,12 +246,12 @@ class Printer:
         self._write(self.err, "".join("debug: " + strip_controls(ln)[:20000] + "\n" for ln in lines))
 
     def emit(self, r: Result) -> int:
+        if r.printed:
+            self.close()
+            return r.exit
         nxt = self.command(r.next)
         if self.fancy:
-            if self._steps is not None:
-                self._steps.end("failed" if r.error and r.error.get("code") != "interrupted" else "left")
-            self.unspin()
-            text = ui.render(r, self.style, nxt, list(r.next or ["guide"]), self.self_cmd, self.term.width())
+            text = self._fancy(r, nxt)
             if text:
                 self.gap()
                 self._write(self.out, text)
@@ -267,6 +268,16 @@ class Printer:
                 obj["error"] = r.error
             self._write(self.out, json.dumps(obj, ensure_ascii=True, indent=2, default=str) + "\n")
             return r.exit
+        self._write(self.out, self._plain(r, nxt))
+        return r.exit
+
+    def _fancy(self, r: Result, nxt: str) -> str:
+        if self._steps is not None:
+            self._steps.end("failed" if r.error and r.error.get("code") != "interrupted" else "left")
+        self.unspin()
+        return ui.render(r, self.style, nxt, list(r.next or ["guide"]), self.self_cmd, self.term.width())
+
+    def _plain(self, r: Result, nxt: str) -> str:
         out: List[str] = []
         for ln in r.lines:
             if isinstance(ln.value, list):
@@ -277,8 +288,36 @@ class Printer:
                 value = ln.value if ln.raw else clean(ln.value, 600)
                 out.append(f"{ln.label}: {value}".rstrip())
         out.append(f"next: {nxt}")
-        self._write(self.out, "\n".join(out) + "\n")
-        return r.exit
+        return "\n".join(out) + "\n"
+
+    def reveal(self, r: Result, secret: str, stand_in: str) -> bool:
+        """The one path that prints a secret: ``r`` laid out as ``emit`` would, every byte redacted as always, then
+        the one ``stand_in`` (a line of ``r``) replaced by ``secret``. Only for a person at a terminal (the caller
+        checks); never in JSON. True when it all reached stdout; then ``r.printed`` is set and ``emit`` adds nothing.
+        False when nothing or only part of it could be written (a closed pipe, a gone terminal)."""
+        if self.json_mode or not secret or not stand_in:
+            return False
+        nxt = self.command(r.next)
+        if self.fancy:
+            text = self._fancy(r, nxt)
+            self.gap()
+        else:
+            text = self._plain(r, nxt)
+        shown = redact(text)
+        if shown.count(stand_in) != 1 or secret in nxt:
+            return False
+        shown = shown.replace(stand_in, secret)
+        try:
+            if self.live is not None:
+                self._tail = (self._tail + text)[-2:]
+                self.live.write_or_raise(self.out, shown)
+            else:
+                self.out.write(shown)
+                self.out.flush()
+        except (OSError, ValueError):
+            return False
+        r.printed = True
+        return True
 
     def _write(self, stream: Any, text: str) -> None:
         if self.live is not None:
