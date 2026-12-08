@@ -1,7 +1,8 @@
 """A stand-in for the ``aws`` and ``gcloud`` CLIs in tests: it answers the few calls c2.bucket makes.
 
 ``FAKE_CLOUD`` names a JSON file: ``{"objects": {"bucket": {"key": size}}, "fail": "", "region": "us-west-2"}``.
-Every call's arguments are appended to ``FAKE_CLOUD_LOG`` as one JSON line. Each signed link carries the marker
+Every call's arguments are written as JSON to a file of its own in the folder ``FAKE_CLOUD_LOG`` (c2 signs several
+files at once, and on Windows processes that append to one file overwrite each other). Each signed link carries the marker
 ``deadbeefcafe`` so a test can prove that no link is ever printed.
 """
 
@@ -10,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from urllib.parse import quote
 
 MARK = "deadbeefcafe"
@@ -19,8 +21,9 @@ def main() -> int:
     tool, args = sys.argv[1], sys.argv[2:]
     with open(os.environ["FAKE_CLOUD"], encoding="utf-8") as f:
         state = json.load(f)
-    with open(os.environ["FAKE_CLOUD_LOG"], "a", encoding="utf-8") as f:
-        f.write(json.dumps([tool, *args]) + "\n")
+    name = f"{time.time_ns():020d}-{os.getpid()}.json"
+    with open(os.path.join(os.environ["FAKE_CLOUD_LOG"], name), "w", encoding="utf-8") as f:
+        json.dump([tool, *args], f)
     objects = state.get("objects") or {}
     fail = state.get("fail") or ""
     if tool == "aws":

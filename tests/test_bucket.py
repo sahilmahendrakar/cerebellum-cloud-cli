@@ -133,7 +133,10 @@ class BucketCli(CliTest):
         self.bin = os.path.join(self.tmp, "bin")
         os.makedirs(self.bin)
         self.state = os.path.join(self.tmp, "cloud.json")
-        self.log = os.path.join(self.tmp, "cloud.log")
+        self.log = os.path.join(self.tmp, "cloud-calls")  # one file per call of a fake tool
+        os.makedirs(self.log)
+        self.empty = os.path.join(self.tmp, "empty")
+        os.makedirs(self.empty)
         for tool in ("aws", "gcloud"):
             if os.name == "nt":
                 with open(os.path.join(self.bin, tool + ".cmd"), "w") as f:
@@ -150,15 +153,16 @@ class BucketCli(CliTest):
             json.dump(state, f)
 
     def calls(self) -> List[List[str]]:
-        if not os.path.exists(self.log):
-            return []
-        with open(self.log, encoding="utf-8") as f:
-            return [json.loads(ln) for ln in f if ln.strip()]
+        out = []
+        for name in sorted(os.listdir(self.log)):  # the names start with the time of the call
+            with open(os.path.join(self.log, name), encoding="utf-8") as f:
+                out.append(json.load(f))
+        return out
 
     def run_c2(self, *args: str, tools: bool = True, **extra: str) -> Run:
-        path = (self.bin + os.pathsep if tools else "") + os.path.join(self.tmp, "empty")
-        if os.name != "nt":
-            path += os.pathsep + "/usr/bin" + os.pathsep + "/bin"  # env and sh for the wrapper, no aws or gcloud of the machine's
+        # Only the fakes are on the PATH: a CI machine has its own aws and gcloud in /usr/bin, which must never run
+        # here. The wrappers name sh and python by their whole paths, so they need nothing from it.
+        path = (self.bin + os.pathsep if tools else "") + self.empty
         return self.c2(*args, C2_API_KEY=self.key, PATH=path, FAKE_CLOUD=self.state, FAKE_CLOUD_LOG=self.log, **extra)
 
     def assertNoLinks(self, r: Run, hosts: bool = True) -> None:
@@ -339,7 +343,7 @@ class BucketCli(CliTest):
     @unittest.skipIf(os.name == "nt", "a pseudo-terminal")
     def test_a_person_at_a_terminal(self) -> None:
         env = self.env(C2_API_KEY=self.key, TERM="xterm-256color", FAKE_CLOUD=self.state, FAKE_CLOUD_LOG=self.log,
-                       PATH=self.bin + os.pathsep + "/usr/bin" + os.pathsep + "/bin")
+                       PATH=self.bin + os.pathsep + self.empty)
         env.pop("CLAUDECODE", None)
         code, text = self.in_pty("deploy", "s3://acme-models/models/receipts-9b", "--no-wait", env=env)
         self.assertEqual(code, 0, text)
