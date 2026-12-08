@@ -10,7 +10,7 @@ import traceback
 from importlib import resources
 from typing import Any, List, NoReturn, Optional, Sequence, Tuple
 
-from c2 import __dist__, __version__, ui
+from c2 import __dist__, __version__, bucket, ui
 from c2 import help as helptext
 from c2.config import ConfigError
 from c2.context import Ctx, make_printer
@@ -273,6 +273,11 @@ def run(ctx_args: argparse.Namespace, env: Any, printer: Printer) -> Result:
                                           "starting and ending with a letter or digit.")
             if src.links and not a.name:
                 raise UsageError(command, "Download links need --name: a name can't be made from links.")
+            if src.path is not None and not a.name:
+                # the folder's or the archive's own name, as a repo's name is for a repo
+                a.name = bucket.default_name(src.path)
+                if not a.name:
+                    raise UsageError(command, f"Add --name: a model name can't be made from the last part of {src.shown}.")
             if a.wait and a.no_wait:
                 raise UsageError(command, "Use --wait or --no-wait, not both.")
             # a person at a terminal watches the deploy; Ctrl-C stops watching, not the deploy
@@ -355,6 +360,31 @@ def run(ctx_args: argparse.Namespace, env: Any, printer: Printer) -> Result:
     return result
 
 
+def _sign_bucket(ctx: Ctx, src: Source) -> None:
+    """An s3:// or gs:// source: its signed links are made now, by the person's own AWS CLI or gcloud (c2.bucket).
+
+    The links replace ``src.value`` for the request and are never printed; the path stays what c2 shows.
+    """
+    p = src.path
+    assert p is not None
+    what = f"Signing links for {p.shown} with {bucket.TOOLS[p.scheme][1]}"
+    if ctx.printer.fancy:
+        ctx.printer.spin(what, delay=0)
+    else:
+        ctx.printer.progress(what)
+    try:
+        got = bucket.resolve(p, ctx.env, budget_s=max(8.0, min(25.0, ctx.budget.remaining() - 25)))
+    except bucket.BucketError as e:
+        again = list(ctx.self_cmd) if e.reason in ("tool_failed", "cannot_sign") else ["guide", "deploy"]
+        raise fail("bucket_error", e.message, hint=e.hint, next=again, reason=e.reason) from None
+    finally:
+        ctx.printer.unspin()
+    src.value = got.links
+    if got.nested:
+        ctx.printer.note(f"{got.nested} file{'s' if got.nested != 1 else ''} in sub-folders of {p.shown} "
+                         f"{'were' if got.nested != 1 else 'was'} left out: c2 reads the files directly in the folder.")
+
+
 def _say_again(r: Result, safe: List[Any]) -> None:
     """The command holds signed links or a long prompt, so next: is a safe stand-in: say in words to run it again."""
     if r.next is not None and list(r.next) == list(safe) and r.exit != 0:
@@ -368,6 +398,8 @@ def _dispatch(ctx: Ctx, command: str, a: argparse.Namespace, src: Optional[Sourc
     from c2.commands import account, invoke, models
     from c2.commands import env as envcmd
 
+    if command in ("deploy", "inspect") and src is not None and src.path is not None:
+        _sign_bucket(ctx, src)
     if command == "deploy":
         assert src is not None
         return models.deploy(ctx, src, a.name, wait, a.request_review, minutes)

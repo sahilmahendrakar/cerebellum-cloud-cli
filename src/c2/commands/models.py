@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from c2 import fmt, ui
+from c2 import bucket, fmt, ui
 from c2.context import Ctx
 from c2.fmt import d, lst, n, s
 from c2.http import ApiError, NetError
@@ -545,6 +545,11 @@ def inspect(ctx: Ctx, src: Source) -> Result:
 
 def _next_deploy(r: Result, src: Source, suggested: Optional[str]) -> None:
     """After inspect: the deploy. Signed links are never printed, so for links it is said in words instead."""
+    if src.path is not None:
+        # c2 names the model after the path's last part by itself; otherwise the deploy needs --name
+        own = bucket.default_name(src.path)
+        r.next = deploy_cmd(src.shown, None if own else (suggested or "my-model"))
+        return
     if not src.links:
         r.next = deploy_cmd(src.shown, suggested, default=suggested)
         return
