@@ -106,6 +106,7 @@ class Printer:
         self.prefix = prefix
         self.out = out or sys.stdout
         self.err = err or sys.stderr
+        self.hyperlinks = False  # set for a person's terminal that draws OSC 8 links (c2.browser.supports_hyperlinks)
 
     def command(self, cmd: Optional[Cmd]) -> str:
         if not cmd:
@@ -117,6 +118,16 @@ class Printer:
             return
         indent = " " * min(8, len(message) - len(message.lstrip(" ")))  # c2's own indent, kept; the text is cleaned
         self._write(self.err, indent + clean(message, 300) + "\n")
+
+    def progress_link(self, link: str, indent: str = "  ") -> None:
+        """A link on a progress line of its own, clickable where the terminal can (the text is the whole link)."""
+        if self.json_mode:
+            return
+        text = clean(link, 2000)
+        if self.hyperlinks:
+            from c2.browser import hyperlink
+            text = hyperlink(text)
+        self._write(self.err, indent + text + "\n")
 
     def note(self, message: str) -> None:
         """A one-line note on stderr, in text and JSON mode alike (it never mixes with the JSON on stdout)."""

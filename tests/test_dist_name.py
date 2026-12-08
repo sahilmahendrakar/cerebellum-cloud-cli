@@ -125,7 +125,8 @@ class NeverC2FromPyPI(CliTest):
 
     def test_the_guide_and_help_give_the_install_line(self) -> None:
         guide = self.c2("guide").out
-        self.assertIn(f"Install with `pip install {c2.__dist__}` (Python 3.9 or later); the command is `c2`.", guide)
+        self.assertIn(f"Install with `pipx install {c2.__dist__}` or `uv tool install {c2.__dist__}`", guide)
+        self.assertIn(f"`pip install {c2.__dist__}` inside a virtual environment", guide)
         self.assertIn(f"With nothing installed, write `uvx {c2.__dist__}` in place of `c2`.", guide)
         self.assertIn(f"With nothing installed, run it as: uvx {c2.__dist__} COMMAND", self.c2("--help").out)
 

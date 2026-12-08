@@ -163,7 +163,8 @@ Commands
   skill install [--project] | show       c2 as a skill for coding agents
 
 Options: --json (one JSON object), --version, -h/--help (also per command)
-Environment: C2_API_KEY, C2_API_URL, C2_CONFIG_DIR, C2_DEBUG=1
+Environment: C2_API_KEY, C2_API_URL, C2_CONFIG_DIR, C2_DEBUG=1,
+             C2_NO_BROWSER=1
 
 Exit codes: 0 done, 1 failed, 2 wrong usage, 3 needs a person,
             4 not finished when the wait ended

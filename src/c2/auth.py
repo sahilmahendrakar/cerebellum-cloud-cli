@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, Iterator, Optional
 from urllib.parse import urlsplit
 
-from c2 import __version__, lock
+from c2 import __version__, browser, lock
 from c2.agent import device_name, known_agent
 from c2.credentials import UnsafeFile, ensure_dir
 from c2.fmt import minutes, parse_time
@@ -98,7 +98,7 @@ def save(ctx: Ctx, body: Dict[str, Any]) -> str:
                    next=["guide", "auth"], hint="Fix the config folder (or set C2_CONFIG_DIR), then sign in again.") from None
     # who approved it: a stranger who was passed the link and approved it with their own account shows up here at once
     who = f" as {entry['email']}" if entry["email"] else ""
-    ctx.printer.note(f"Signed in{who}. The key is saved in {ctx.credentials.path} (not shown).")
+    ctx.printer.note(f"Signed in{who}. The key is saved in {ctx.credentials.path}.")
     return key
 
 
@@ -325,8 +325,13 @@ def _start_lock(ctx: Ctx) -> Iterator[None]:
 
 def _poll_at_terminal(ctx: Ctx, p: Dict[str, Any]) -> str:
     pr = ctx.printer
-    pr.progress("Sign in to Cerebellum Cloud: open this link and press Approve.")
-    pr.progress(f"  {p['link']}")
+    pr.hyperlinks = browser.supports_hyperlinks(ctx.env, pr.err)
+    if browser.open_link(p["link"], ctx.env):
+        pr.progress("Sign in to Cerebellum Cloud: press Approve on the page that opened in your browser.")
+        pr.progress("If no page opened, open this link:")
+    else:
+        pr.progress("Sign in to Cerebellum Cloud: open this link and press Approve.")
+    pr.progress_link(p["link"])
     if p.get("user_code"):
         pr.progress(f"  Code: {p['user_code']} (if the page asks for it)")
     pr.progress(f"Waiting for the approval (the link expires in {minutes(p['expires_at'] - time.time())}; Ctrl-C to stop)...")

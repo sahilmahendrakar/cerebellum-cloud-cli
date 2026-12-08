@@ -11,9 +11,10 @@ command to run next.
 uvx cerebellum-cloud deploy acme/receipts-9b
 ```
 
-Install with `pip install cerebellum-cloud` (Python 3.9 or later); the command is `c2`. With nothing installed,
-write `uvx cerebellum-cloud` in place of `c2`. `pipx install cerebellum-cloud` and `uv tool install cerebellum-cloud`
-work too. c2 needs nothing else. The package also installs the same program as the command `cerebellum-cloud`.
+Install with `pipx install cerebellum-cloud` or `uv tool install cerebellum-cloud` (Python 3.9 or later); the
+command is `c2`. With nothing installed, write `uvx cerebellum-cloud` in place of `c2`. `pip install cerebellum-cloud`
+works inside a virtual environment; outside one, the Python from Homebrew, Debian or Ubuntu refuses it
+(`externally-managed-environment`). c2 needs nothing else. The package also installs the same program as the command `cerebellum-cloud`.
 The project called `c2` on PyPI is someone else's.
 
 ## Four commands take a model from a repo to an app
@@ -95,8 +96,9 @@ download links. Deploying from a local folder isn't supported yet. Every command
 
 When a command needs a key and there is none, c2 asks the API for a sign-in link, prints it with `ask:`, `link:`
 and `code:`, and exits 3. A person opens the link and presses Approve; running the same command again collects the
-key and carries on, and says on stderr which account it signed in as. At a terminal, c2 waits for the approval in
-the same run instead.
+key and carries on, and says on stderr which account it signed in as. At a terminal, c2 opens the approve page
+in your browser (it still prints the link) and waits for the approval in the same run. `C2_NO_BROWSER=1` keeps the
+browser closed.
 
 When the link is opened from another network than the one c2 runs on (an agent in the cloud, a phone), the page asks
 the person to type the code, so a link passed on to someone else can't be approved by them alone. That is why the
@@ -123,6 +125,7 @@ No c2 flag takes a key, so a key never ends up in a command line or shell histor
 | `C2_API_URL` | The API base URL. https only, except for localhost. |
 | `C2_CONFIG_DIR` | Where the sign-in key is saved. |
 | `C2_DEBUG=1` | Method, path, status, request id and timing of each request on stderr. |
+| `C2_NO_BROWSER=1` | Sign-in at a terminal prints the link and opens no browser. `BROWSER=none` does the same. |
 
 ## Exit codes say what to do next
 
