@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import select
 import subprocess
 import sys
 import threading
@@ -372,32 +371,10 @@ class EnvironmentKey(CliTest):
 @unittest.skipIf(sys.platform == "win32", "pty is POSIX only")
 @unittest.skipIf(sys.platform == "win32", "a pty is POSIX only")
 class TerminalSignIn(CliTest):
-    def in_pty(self, *args: str, env: dict, timeout: float = 90) -> tuple:
-        import pty
-
-        main, sub = pty.openpty()
-        p = subprocess.Popen([sys.executable, "-m", "c2", *args], stdin=sub, stdout=sub, stderr=sub, env=env, cwd=self.work)
-        os.close(sub)
-        out = b""
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            ready, _, _ = select.select([main], [], [], 0.5)
-            if ready:
-                try:
-                    chunk = os.read(main, 4096)
-                except OSError:
-                    break
-                if not chunk:
-                    break
-                out += chunk
-            if p.poll() is not None and not ready:
-                break
-        p.wait(10)
-        os.close(main)
-        return p.returncode, out.decode("utf-8", "replace").replace("\r\n", "\n")
-
     def person_env(self, **extra: str) -> dict:
-        env = self.env(**extra)
+        """A person at a terminal, with the plain output (C2_PLAIN=1): these tests check the plain wording there.
+        tests/test_terminal.py covers the styled output a person gets without C2_PLAIN."""
+        env = self.env(**{"C2_PLAIN": "1", **extra})
         env.pop("CLAUDECODE", None)  # a person, no agent
         return env
 

@@ -173,6 +173,7 @@ def billing_add(ctx: Ctx, amount: int) -> Result:
     r = Result(status="needs_person", exit=NEEDS_PERSON, next=["billing"], data={"amount_usd": amount})
     r.add("status", "needs_person").add("ask", ask).add_raw("link", link)
     r.add("note", "Nothing is charged until the person pays on that page.")
+    r.human["say"] = ["Nothing is charged until you pay on that page."]
     r.person = {"ask": ask, "link": link}
     return r
 

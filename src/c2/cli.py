@@ -10,7 +10,7 @@ import traceback
 from importlib import resources
 from typing import Any, List, NoReturn, Optional, Sequence, Tuple
 
-from c2 import __dist__, __version__
+from c2 import __dist__, __version__, ui
 from c2 import help as helptext
 from c2.config import ConfigError
 from c2.context import Ctx, make_printer
@@ -73,6 +73,7 @@ def build() -> Parser:
     p.add_argument("source", nargs="*")
     p.add_argument("--name")
     p.add_argument("--wait", action="store_true")
+    p.add_argument("--no-wait", action="store_true")
     p.add_argument("--request-review", action="store_true")
     p.add_argument("--timeout", type=_minutes)
     p = cmd("inspect")
@@ -158,6 +159,11 @@ def _source(args: argparse.Namespace, command: str) -> Source:
 
 
 AGAIN = "Run the same command again."
+# For a person at a terminal: what the spinner says while a command's first call is out, and the commands whose
+# result needs no next step offered (lists and reads; an error always offers one).
+SPIN = {"env": "Loading", "logs": "Loading requests", "usage": "Loading usage", "whoami": "Loading", "keys": "Loading",
+        "billing": "Loading", "link": "Loading", "logout": "Signing out"}
+QUIET = ("logs", "usage", "whoami", "keys", "billing", "logout", "delete")
 
 
 def self_cmd(command: str, args: argparse.Namespace, src: Optional[Source]) -> Tuple[List[Any], bool]:
@@ -226,7 +232,9 @@ def guide(topic: Optional[str], printer: Printer) -> Result:
     order = ["overview", "deploy", "call", "errors", "auth"]
     # the pages in order, then out of the guide: the last page doesn't lead back to the first
     r.next = ["guide", order[order.index(name) + 1]] if name != order[-1] else ["status"]
-    if not printer.json_mode:
+    if printer.fancy:
+        r.human.update(text=text, quiet=True)
+    elif not printer.json_mode:
         r.lines = []
         # the guide is c2's own text; its example lines are indented, so none can be taken for a next: line
         printer._write(printer.out, text + "\n\n")
@@ -240,7 +248,9 @@ def _skill(a: argparse.Namespace, env: Any, printer: Printer) -> Result:
     if a.action == "show":
         text = skill.text().rstrip("\n")
         r = Result(status="done", data={"skill": skill.NAME, "version": __version__, "text": text}, next=["skill", "install"])
-        if not printer.json_mode:
+        if printer.fancy:
+            r.human.update(text=text, quiet=True)
+        elif not printer.json_mode:
             r.lines = []
             printer._write(printer.out, text + "\n\n")  # c2's own text, like the guide
         return r
@@ -254,6 +264,7 @@ def run(ctx_args: argparse.Namespace, env: Any, printer: Printer) -> Result:
     command = ctx_args.command
     a = ctx_args
     src: Optional[Source] = None
+    watch = False
     if command in ("deploy", "inspect"):
         src = _source(a, command)
         if command == "deploy":
@@ -262,7 +273,11 @@ def run(ctx_args: argparse.Namespace, env: Any, printer: Printer) -> Result:
                                           "starting and ending with a letter or digit.")
             if src.links and not a.name:
                 raise UsageError(command, "Download links need --name: a name can't be made from links.")
-            if a.timeout and not a.wait:
+            if a.wait and a.no_wait:
+                raise UsageError(command, "Use --wait or --no-wait, not both.")
+            # a person at a terminal watches the deploy; Ctrl-C stops watching, not the deploy
+            watch = printer.fancy and not a.no_wait and not a.request_review
+            if a.timeout and not (a.wait or watch):
                 raise UsageError(command, "--timeout goes with --wait.")
     if command == "status" and a.model:
         _model(a, command)
@@ -311,16 +326,18 @@ def run(ctx_args: argparse.Namespace, env: Any, printer: Printer) -> Result:
                 raise UsageError(command, str(e)) from None
         return _skill(a, env, printer)
 
-    wait = bool(getattr(a, "wait", False))
+    wait = bool(getattr(a, "wait", False)) or watch
     minutes = getattr(a, "timeout", None) or 15.0
     budget = minutes * 60 + 60 if wait else None
     again, echoable = self_cmd(command, a, src)
     ctx = Ctx(env, printer, again, budget_s=budget, source=src.shown if src and not src.links else None,
               model=getattr(a, "model", None) or (getattr(a, "name", None) if command == "deploy" else None))
 
+    if command in SPIN:
+        printer.spin(SPIN[command])
     try:
         try:
-            result = _dispatch(ctx, command, a, src, minutes, amount)
+            result = _dispatch(ctx, command, a, src, minutes, amount, wait)
         except ApiError as e:
             raise ctx.api_failure(e) from None
         except NetError as e:
@@ -333,6 +350,8 @@ def run(ctx_args: argparse.Namespace, env: Any, printer: Printer) -> Result:
         raise
     if not echoable:
         _say_again(result, ctx.self_cmd)
+    if command in QUIET:
+        result.human.setdefault("quiet", True)
     return result
 
 
@@ -343,14 +362,15 @@ def _say_again(r: Result, safe: List[Any]) -> None:
         r.data["again"] = AGAIN
 
 
-def _dispatch(ctx: Ctx, command: str, a: argparse.Namespace, src: Optional[Source], minutes: float, amount: int) -> Result:
+def _dispatch(ctx: Ctx, command: str, a: argparse.Namespace, src: Optional[Source], minutes: float, amount: int,
+              wait: bool) -> Result:
     from c2 import auth
     from c2.commands import account, invoke, models
     from c2.commands import env as envcmd
 
     if command == "deploy":
         assert src is not None
-        return models.deploy(ctx, src, a.name, a.wait, a.request_review, minutes)
+        return models.deploy(ctx, src, a.name, wait, a.request_review, minutes)
     if command == "inspect":
         assert src is not None
         return models.inspect(ctx, src)
@@ -438,6 +458,8 @@ def _help(printer: Printer, command: Optional[str]) -> int:
     if printer.json_mode:
         r = Result(status="done", data={"help": text}, next=nxt)
         return printer.emit(r)
+    if printer.fancy:
+        return printer.emit(Result(next=nxt, human={"text": ui.paint_help(printer.style, text), "quiet": True}))
     printer._write(printer.out, text + "\n\n")
     return printer.emit(Result(next=nxt))
 
@@ -463,6 +485,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.version:
         if printer.json_mode:
             return printer.emit(Result(status="done", data={"version": __version__, "distribution": __dist__}, next=["guide"]))
+        if printer.fancy:
+            return printer.emit(Result(human={"text": f"{printer.style.bold('c2')} {__version__} ({__dist__})", "quiet": True}))
         printer._write(printer.out, f"c2 {__version__} ({__dist__})\n")
         return printer.emit(Result(next=["guide"]))
     try:
@@ -482,7 +506,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             _debug_trace(printer, e)
         result = fail("internal_error", f"c2 hit a bug ({type(e).__name__}). Please report it with C2_DEBUG=1 output.",
                       next=_again(args)).result
-    return printer.emit(result)
+    try:
+        return printer.emit(result)
+    finally:
+        printer.close()
 
 
 DEBUG_FRAMES = 12

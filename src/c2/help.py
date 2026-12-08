@@ -21,12 +21,14 @@ COMMANDS: Dict[str, Command] = {
     "deploy": Command(
         "c2 deploy SOURCE... [--name NAME] [--wait] [--request-review] [--timeout MIN]",
         "Inspect a model and start its deploy, then return. Safe to run again:\n"
-        "the same source and name find the same model.",
+        "the same source and name find the same model. At a terminal, a person\n"
+        "sees the steps until it is ready (--no-wait returns at once).",
         "c2 deploy acme/receipts-9b --wait",
         [("SOURCE", "a Hugging Face repo (acme/receipts-9b, @revision, or its URL),\n"
                     "or signed https download links"),
          ("--name NAME", "the model's name (default: the repo's name; needed for links)"),
          ("--wait", "stay until the model is ready (see --timeout)"),
+         ("--no-wait", "at a terminal: return once the deploy has started"),
          ("--request-review", "submit a model that needs our review (ask the person first)"),
          ("--timeout MIN", "how long --wait stays, in minutes (default 15)")],
         "deploy",
@@ -164,11 +166,12 @@ Commands
 
 Options: --json (one JSON object), --version, -h/--help (also per command)
 Environment: C2_API_KEY, C2_API_URL, C2_CONFIG_DIR, C2_DEBUG=1,
-             C2_NO_BROWSER=1
+             C2_NO_BROWSER=1, C2_PLAIN=1, NO_COLOR=1
 
 Exit codes: 0 done, 1 failed, 2 wrong usage, 3 needs a person,
             4 not finished when the wait ended
-Every output ends with one next: line. Running a command again is safe.
+Agents, pipes and CI get plain lines that end with one next: line.
+Running a command again is safe.
 With nothing installed, run it as: uvx {__dist__} COMMAND"""
 
 

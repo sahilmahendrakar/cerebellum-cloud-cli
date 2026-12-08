@@ -6,15 +6,17 @@ import json
 import time
 from typing import Any, Dict, List, Optional
 
-from c2 import fmt
+from c2 import fmt, ui
 from c2.context import Ctx
 from c2.fmt import d, n, s
 from c2.http import ApiError, NetError
 from c2.output import FAILED, NOT_FINISHED, Result
-from c2.text import safe_code
+from c2.text import safe_code, strip_controls
 
 
 def invoke(ctx: Ctx, name: str, prompt: str, system: Optional[str], max_tokens: int) -> Result:
+    p = ctx.printer
+    p.spin(f"Calling {name}")
     try:
         m = ctx.call("GET", f"/models/{name}", timeout=15).body
     except ApiError as e:
@@ -34,6 +36,10 @@ def invoke(ctx: Ctx, name: str, prompt: str, system: Optional[str], max_tokens: 
     stream_error: Optional[Dict[str, Any]] = None
     ttft: Optional[float] = None
     out_of_time = False
+    # For a person at a terminal the answer is written as it arrives, under a spinner that says what the wait is.
+    live = p.answer() if p.fancy else None
+    thinking = False
+    p.spin(f"Waking {name}" if m.get("awake") is False else f"Waiting for {name}", delay=0)
     t0 = time.monotonic()
     tries = 0
     while True:
@@ -67,8 +73,14 @@ def invoke(ctx: Ctx, name: str, prompt: str, system: Optional[str], max_tokens: 
                     think = delta.get("reasoning_content") or delta.get("reasoning")
                     if isinstance(text, str) and text:
                         answer.append(text)
+                        if live is not None:
+                            p.unspin()
+                            live.feed(strip_controls(text))
                     if isinstance(think, str):
                         reasoning += len(think)
+                        if think and not answer and not thinking:
+                            thinking = True
+                            p.spin(f"{name} is thinking", delay=0)
                     if ttft is None and ((isinstance(text, str) and text) or (isinstance(think, str) and think)):
                         ttft = time.monotonic() - t0
                     if s(choice, "finish_reason"):
@@ -94,6 +106,9 @@ def invoke(ctx: Ctx, name: str, prompt: str, system: Optional[str], max_tokens: 
                 raise
             out_of_time = True
             break
+    p.unspin()
+    if live is not None:
+        live.close()
     if out_of_time and not answer and not reasoning and finish is None and not stream_error:
         return _no_answer(ctx, name, m)
 
@@ -113,6 +128,12 @@ def invoke(ctx: Ctx, name: str, prompt: str, system: Optional[str], max_tokens: 
     if ttft is not None:
         parts.append(f"first_token: {ttft:.1f} s")
     r.add_raw("tokens", "   ".join(parts))
+    sep = f" {p.style.sep} "
+    stats = [f"{int(pin)} tokens in{sep}{int(pout)} out"] if pin is not None and pout is not None else []
+    stats += [fmt.usd(cost)] if cost is not None else []
+    stats += [f"first token {ui.short(ttft, precise=True)}"] if ttft is not None else []
+    r.human.update(stats=sep.join(stats), skip=("cut",) if live and live.chars else (),
+                   streamed=bool(live and live.chars), quiet=True)
     if finish == "length":
         r.add("stop", "length: the answer hit --max-tokens")
     r.data = {"model": name, "answer": text, "finish_reason": finish, "usage": usage or None, "cost_usd": cost,

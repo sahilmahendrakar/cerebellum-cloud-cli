@@ -8,9 +8,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from tests.stub_api import Stub
 
@@ -89,6 +90,39 @@ class CliTest(unittest.TestCase):
         p = subprocess.run([sys.executable, "-m", "c2", *args], input=stdin, capture_output=True, text=True, encoding="utf-8",
                            env=env or self.env(**extra), cwd=cwd or self.work, timeout=timeout)
         return Run(p.returncode, p.stdout, p.stderr)
+
+    def in_pty(self, *args: str, env: Dict[str, str], timeout: float = 90, cols: int = 100, rows: int = 30) -> Tuple[int, str]:
+        """Runs c2 with stdin, stdout and stderr on one pseudo-terminal of ``cols`` x ``rows`` (POSIX only). Returns the
+        exit code and everything the terminal received, escape sequences included, with CRLF made LF."""
+        import fcntl
+        import pty
+        import select
+        import struct
+        import termios
+
+        main, sub = pty.openpty()
+        fcntl.ioctl(sub, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        p = subprocess.Popen([sys.executable, "-m", "c2", *args], stdin=sub, stdout=sub, stderr=sub, env=env, cwd=self.work)
+        os.close(sub)
+        out = b""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            ready, _, _ = select.select([main], [], [], 0.5)
+            if ready:
+                try:
+                    chunk = os.read(main, 4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                out += chunk
+            if p.poll() is not None and not ready:
+                break
+        if p.poll() is None:
+            p.kill()
+        p.wait(10)
+        os.close(main)
+        return p.returncode, out.decode("utf-8", "replace").replace("\r\n", "\n")
 
     # ---------------------------------------------------------------------------------------------- helpers
 

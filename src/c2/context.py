@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from typing import Any, Dict, List, Mapping, Optional
 
-from c2 import auth
+from c2 import auth, ui
 from c2.agent import detect_agent, launcher, user_agent
 from c2.config import api_url, config_dir
 from c2.credentials import CREDENTIALS, PENDING, Store
@@ -24,6 +24,7 @@ class Ctx:
         self.env: Dict[str, str] = dict(env)
         self.printer = printer
         self.self_cmd: List[Any] = list(self_cmd)
+        printer.self_cmd = self.self_cmd
         self.agent = detect_agent(self.env)
         self.api = api_url(self.env)
         self.dir = config_dir(self.env)
@@ -136,5 +137,6 @@ def _isatty(stream: Any) -> bool:
 
 
 def make_printer(json_mode: bool, env: Mapping[str, str]) -> Printer:
-    return Printer(json_mode, prefix=launcher(env))
+    term = ui.detect(env, json_mode, detect_agent(env), sys.stdout, sys.stderr)
+    return Printer(json_mode, prefix=launcher(env), term=term)
 

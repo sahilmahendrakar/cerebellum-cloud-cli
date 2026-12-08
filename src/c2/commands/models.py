@@ -5,14 +5,14 @@ from __future__ import annotations
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from c2 import fmt
+from c2 import fmt, ui
 from c2.context import Ctx
 from c2.fmt import d, lst, n, s
 from c2.http import ApiError, NetError
 from c2.nextstep import deploy_cmd, pairs, valid_name, valid_source
 from c2.output import FAILED, NEEDS_PERSON, NOT_FINISHED, Cmd, Result
 from c2.source import Source
-from c2.text import safe_code
+from c2.text import clean, safe_code
 
 MOVING = ("inspecting", "importing", "deploying")
 REVIEW_ASK = "Ask the person whether to submit this model for review."
@@ -24,6 +24,9 @@ WAITING_NOTE = {
                   "c2 status shows when it changes.",
 }
 DEFAULT_WAIT_MIN = 15.0
+# For a person at a terminal: the status in words, for the headline.
+STATUS_WORDS = {"requested": "waiting for our review", "waitlisted": "on the waitlist", "paused": "paused",
+                "inspecting": "being read", "importing": "deploying", "deploying": "deploying"}
 
 
 # ------------------------------------------------------------------------------------------------ rendering
@@ -74,6 +77,7 @@ def outcome(ctx: Ctx, r: Result, m: Dict[str, Any], source: Optional[Source], *,
     status = s(m, "status") or "unknown"
     r.status = status
     r.add("status", status_text(m))
+    _headline(r, m, name, status)
     api_next = m.get("next")
     wait_cmd: Cmd = ["status", name, "--wait"]
     if status in MOVING:
@@ -117,6 +121,7 @@ def outcome(ctx: Ctx, r: Result, m: Dict[str, Any], source: Optional[Source], *,
         r.add("hint", step.hint, 300)
         ask = REVIEW_ASK if submit else REVIEW_ASK + " If they say yes, run the same deploy command again with --request-review."
         r.add("ask", ask)
+        r.human["skip"] = ("model", "status", "ask")
         r.status, r.exit, r.person = "needs_person", NEEDS_PERSON, {"ask": ask, "link": ""}
         r.next = submit or ["status", name]
         return
@@ -128,6 +133,25 @@ def outcome(ctx: Ctx, r: Result, m: Dict[str, Any], source: Optional[Source], *,
     elif step.kind != "person":
         step.cmd = ["status", name]  # requested, waitlisted, or a status this version doesn't know
     _apply(r, step)
+
+
+def _headline(r: Result, m: Dict[str, Any], name: str, status: str) -> None:
+    """The first line a person sees for a model (ui.render). A failed model's headline is its error."""
+    if status == "failed":
+        return
+    r.human["skip"] = ("model", "status")
+    if status == "ready":
+        t0, t1 = fmt.parse_time(m.get("created_at")), fmt.parse_time(m.get("ready_at"))
+        took = f"in {ui.short((t1 - t0).total_seconds())}" if t0 and t1 and t1 >= t0 else ""
+        r.human["headline"] = ("ok", f"{name} is ready", took)
+    elif status in MOVING:
+        step = fmt.step(m)
+        r.human["headline"] = ("busy", f"{name} is {STATUS_WORDS[status]}", f"({step})" if step else "")
+    elif status == "needs_review":
+        r.human["headline"] = ("warn", f"{name} needs our review before it can deploy", "")
+    else:
+        kind = "wait" if status in STATUS_WORDS else "info"
+        r.human["headline"] = (kind, f"{name} is {STATUS_WORDS.get(status, status)}", "")
 
 
 def _redeploy(ctx: Ctx, source: Optional[Source], name: str, review: Optional[bool] = None) -> Optional[Cmd]:
@@ -190,8 +214,46 @@ def _get(ctx: Ctx, name: str, hold: int, deadline: float, started: float) -> Opt
             if time.monotonic() + pause >= deadline:
                 return None
             at = fmt.clock(time.monotonic() - started)
-            ctx.printer.progress(f"[{at}] the API didn't answer ({e.code}); trying again in {int(pause)} s")
+            if ctx.printer.fancy:
+                ctx.printer.steps.warn(f"The API didn't answer ({e.code}). Trying again in {int(pause)} s.")
+            else:
+                ctx.printer.progress(f"[{at}] the API didn't answer ({e.code}); trying again in {int(pause)} s")
             time.sleep(pause)
+
+
+def _track(ctx: Ctx, m: Dict[str, Any], name: str) -> None:
+    """For a person at a terminal: the model's step on the live checklist, with the bytes copied so far."""
+    steps = ctx.printer.steps
+    st = d(m, "step")
+    label = clean(s(st, "label"), 80)
+    if s(m, "status") not in MOVING or not label:
+        return
+    steps.title("Deploying", name)
+    key = (n(st, "n"), s(st, "key"))
+    if steps.key != key:
+        k, of = n(st, "n"), n(st, "of")
+        position = f"step {int(k)} of {int(of)}" if k is not None and of is not None else ""
+        if steps.label and steps.key is None and key[1] == "inspect":
+            steps.key, steps.position = key, position  # the step c2 showed while the first call was out
+        else:
+            steps.begin(label, key, position)
+    prog = d(m, "progress")
+    steps.progress(clean(s(st, "detail"), 60), n(prog, "bytes_done"), n(prog, "bytes_total"))
+
+
+def _settle(ctx: Ctx, m: Optional[Dict[str, Any]], how: str) -> None:
+    """Ends the live checklist: the last step is done, is where the deploy failed, or is still running."""
+    if not ctx.printer.fancy:
+        return
+    status = s(m, "status") if m else None
+    steps = ctx.printer.steps
+    if status == "failed":
+        # the step where it failed may be one c2 never saw start: show it, so the mark lands on the right line
+        st = d(m, "step")
+        key, label = (n(st, "n"), s(st, "key")), clean(s(st, "label"), 80)
+        if label and steps.label and steps.key != key:
+            steps.begin(label, key)
+    steps.end("left" if how != "done" or status in MOVING else "failed" if status == "failed" else "ok")
 
 
 def _mark(m: Dict[str, Any]) -> Tuple[Optional[str], Optional[float], Optional[str]]:
@@ -214,6 +276,9 @@ def follow(ctx: Ctx, name: str, m: Optional[Dict[str, Any]], minutes: float,
     pause = 0.0
 
     def report(obj: Dict[str, Any]) -> None:
+        if ctx.printer.fancy:
+            _track(ctx, obj, name)
+            return
         st = d(obj, "step")
         mark = (s(obj, "status"), n(st, "n"), s(st, "key"))
         text = fmt.step(obj)
@@ -232,6 +297,8 @@ def follow(ctx: Ctx, name: str, m: Optional[Dict[str, Any]], minutes: float,
             if left < 2:
                 return m, "timeout"
             hold = max(1, min(50, int(left) - 1))
+            if ctx.printer.fancy and d(m, "progress"):
+                hold = min(hold, 3)  # the bytes copied move the bar: read them every few seconds
             asked = time.monotonic()
             got = _get(ctx, name, hold, deadline, started)
             if got is None:
@@ -265,6 +332,10 @@ def _stopped(r: Result, how: str, name: str, minutes: float) -> None:
 
 
 def deploy(ctx: Ctx, src: Source, name: Optional[str], wait: bool, review: bool, minutes: float) -> Result:
+    p = ctx.printer
+    if p.fancy:
+        p.steps.title("Deploying", src.shown if not src.links else (name or "a model"))
+        p.steps.begin("Reading the model")
     body: Dict[str, Any] = {"source": src.value, "wait": 20}
     if name:
         body["name"] = name
@@ -278,12 +349,18 @@ def deploy(ctx: Ctx, src: Source, name: Optional[str], wait: bool, review: bool,
     model = valid_name(m.get("name")) or name or ""
     ctx.model = model
     how = "done"
+    if p.fancy:
+        _track(ctx, m, src.shown if not src.links else model)
+        if s(m, "status") not in MOVING:
+            _settle(ctx, m, how)
     if wait and s(m, "status") in MOVING:
         m, how = _follow(ctx, model, m, minutes)
     elif s(m, "status") == "inspecting" and model:
         # The API holds the POST for a while, then may answer `inspecting` with nothing known yet. What was found
         # (and any blocker or review) arrives on a later read, so keep reading inside this command's time budget.
         m, how = _inspected(ctx, model, m)
+    if p.fancy and s(m, "status") in MOVING:
+        _settle(ctx, m, "left")  # returning while it deploys: the step is still running
     r = Result(data={"model": m})
     r.add("model", model)
     describe(r, m)
@@ -309,15 +386,19 @@ def _inspected(ctx: Ctx, name: str, m: Dict[str, Any]) -> Tuple[Dict[str, Any], 
 def _follow(ctx: Ctx, name: str, m: Optional[Dict[str, Any]], minutes: float,
             moving: Tuple[str, ...] = MOVING) -> Tuple[Dict[str, Any], str]:
     try:
-        return follow(ctx, name, m, minutes, moving)
+        got, how = follow(ctx, name, m, minutes, moving)
     except ApiError as e:
         raise ctx.api_failure(e) from None
+    if how != "done" or s(got, "status") not in MOVING:
+        _settle(ctx, got, how)
+    return got, how
 
 
 def status(ctx: Ctx, name: Optional[str], wait: bool, minutes: float) -> Result:
     if not name:
         return status_all(ctx)
     how = "done"
+    ctx.printer.spin(f"Loading {name}")
     if wait:
         m, how = _follow(ctx, name, None, minutes)
     else:
@@ -345,6 +426,7 @@ def _repeatable(src: Dict[str, Any]) -> Optional[str]:
 
 def status_all(ctx: Ctx) -> Result:
     ready_only = False
+    ctx.printer.spin("Loading models")
     try:
         models = ctx.call("GET", "/models", query={"status": "all"}).body
     except ApiError as e:
@@ -383,6 +465,7 @@ def status_all(ctx: Ctx) -> Result:
     else:
         r.add("balance", "unknown (it needs a management key)")
     r.next = _next_for_list(data)
+    r.human["quiet"] = bool(data)
     return r
 
 
@@ -401,6 +484,8 @@ def _next_for_list(data: List[Dict[str, Any]]) -> Cmd:
 
 def inspect(ctx: Ctx, src: Source) -> Result:
     hold = max(1, min(40, int(ctx.budget.remaining()) - 8))
+    what = src.shown if not src.links else "the files"
+    ctx.printer.spin(f"Reading {what}", delay=0)
     try:
         resp = ctx.call("POST", "/inspect", body={"source": src.value, "wait": hold}, timeout=hold + 8)
     except ApiError as e:
@@ -429,13 +514,16 @@ def inspect(ctx: Ctx, src: Source) -> Result:
     r.add("features", fmt.features(m))
     deploys = s(m, "deploys")
     suggested = valid_name(m.get("suggested_name"))
+    r.human["skip"] = ("deploys",)
     if deploys == "now":
+        r.human["headline"] = ("ok", f"{what} can deploy", "")
         r.add("deploys", "yes, at once")
         # the API's next call is this deploy; suggested_name is the name it gives the source, so no --name is needed
         _next_deploy(r, src, suggested)
         return r
     if deploys == "needs_review":
         # inspect only reports: deploying it is what stops to ask the person (c2 deploy prints the question)
+        r.human["headline"] = ("warn", f"{what} needs our review before it can deploy", "")
         r.add("deploys", "needs review")
         r.add("summary", s(m, "summary"), 400)
         r.add("note", "It can't deploy at once. c2 deploy stops to ask the person whether to submit it for a review by hand.")
@@ -467,6 +555,7 @@ def _next_deploy(r: Result, src: Source, suggested: Optional[str]) -> None:
 
 def delete(ctx: Ctx, name: str) -> Result:
     """DELETE /v1/models/{name}. Only with --yes (cli.py refuses it without, before any call)."""
+    ctx.printer.spin(f"Deleting {name}")
     try:
         ctx.call("DELETE", f"/models/{name}")
     except ApiError as e:
@@ -476,6 +565,7 @@ def delete(ctx: Ctx, name: str) -> Result:
             return r
         raise ctx.api_failure(e) from None
     r = Result(status="deleted", data={"deleted": True, "name": name}, next=["status"])
+    r.human.update(headline=("ok", f"Deleted {name}", ""), skip=("deleted",), quiet=True)
     r.add("deleted", name)
     return r
 
