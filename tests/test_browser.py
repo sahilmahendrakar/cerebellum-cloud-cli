@@ -28,6 +28,7 @@ class Opener(unittest.TestCase):
         self.assertEqual(browser.opener({}, "darwin"), ["open"])
         self.assertEqual(browser.opener({}, "win32"), ["rundll32", "url.dll,FileProtocolHandler"])
 
+    @unittest.skipIf(sys.platform == "win32", "a script without an extension stands in for xdg-open")
     def test_linux_needs_a_desktop(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             tool = os.path.join(d, "xdg-open")
