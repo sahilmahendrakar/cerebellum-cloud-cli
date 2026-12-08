@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 from contextlib import contextmanager
 from typing import Any, Dict, Iterator, List, Optional
 from urllib.parse import urlsplit
@@ -10,11 +11,11 @@ from urllib.parse import urlsplit
 from c2 import dotenv, fmt, lock
 from c2.auth import TOKEN_RE
 from c2.config import is_local
-from c2.context import Ctx
+from c2.context import Ctx, why_not_a_person
 from c2.fmt import lst, s
 from c2.http import ApiError, NetError
 from c2.nextstep import UUID_RE, valid_name
-from c2.output import Result, fail
+from c2.output import USAGE, Result, fail
 from c2.text import add_secret, clean
 
 KEY_VAR, URL_VAR, MODEL_VAR = "CEREBELLUM_API_KEY", "CEREBELLUM_BASE_URL", "CEREBELLUM_MODEL"
@@ -265,6 +266,41 @@ def keys_create(ctx: Ctx, name: str, path: str) -> Result:
     r.data = {"file": os.path.abspath(path), "key": {"created": True, "id": s(made, "id"), "name": s(made, "name")},
               "gitignore": _gitignore_data(ig)}
     return r
+
+
+def keys_show(ctx: Ctx, name: str) -> Result:
+    """c2 keys create NAME --show: a new key printed once, to a person at a terminal (cli checks that before any
+    call). The key is on one line of stdout and nowhere else: not in --json, a file, next: or debug output."""
+    why = why_not_a_person(ctx.env, ctx.printer.json_mode)
+    if why:  # cli checked this already; checked again here, so no path can print a key to anyone else
+        raise fail("usage", f"--show prints a key only to a person at a terminal, and {why}. No key was made.",
+                   exit=USAGE, next=["keys", "create", name, "--write", ".env"])
+    made = _new_key(ctx, name)
+    key, kid = made["key"], s(made, "id")
+    shown_name = s(made, "name") or name
+    stand_in = _stand_in(key)
+    revoke = ["keys", "revoke", kid] if kid and UUID_RE.fullmatch(kid) else ["keys", "list"]
+    r = Result(status="shown", next=["keys", "list"])
+    r.add_raw("key", stand_in)
+    r.add("id", kid or "unknown")
+    r.add("name", shown_name)
+    r.add("revoke", ctx.printer.command(revoke))
+    r.add("note", "Shown only this time: c2 can't show it again.")
+    r.data = {"key": {"created": True, "id": kid, "name": shown_name}}
+    r.human = {"headline": ("ok", f'Created the key "{clean(shown_name, 60)}"', ""), "skip": ["name"], "quiet": True}
+    if ctx.printer.reveal(r, key, stand_in):
+        return r
+    revoked = _revoke_quietly(ctx, kid)
+    message = ("A new key was made but couldn't be printed. " +
+               ("It was revoked, so nothing is left behind." if revoked else
+                f"It couldn't be revoked either: revoke key {kid or '(unknown id)'} with c2 keys revoke or on the Keys page."))
+    ctx.printer.note(message)  # stdout may be gone: say it where the person can still see it
+    raise fail("file_error", message, next=list(ctx.self_cmd) if revoked else ["keys", "list"], key_id=kid)
+
+
+def _stand_in(key: str) -> str:
+    """A placeholder at least as long as the key, laid out in its place; nothing else on the screen can hold it."""
+    return ("C2SHOWN" + secrets.token_hex(max(16, len(key))))[:max(len(key), 24)]
 
 
 def keys_revoke(ctx: Ctx, key_id: str) -> Result:

@@ -13,7 +13,7 @@ from typing import Any, List, NoReturn, Optional, Sequence, Tuple
 from c2 import __dist__, __version__, bucket, ui
 from c2 import help as helptext
 from c2.config import ConfigError
-from c2.context import Ctx, make_printer
+from c2.context import Ctx, make_printer, why_not_a_person
 from c2.credentials import UnsafeDir
 from c2.http import ApiError, NetError
 from c2.nextstep import SLUG_RE, UUID_RE
@@ -108,6 +108,7 @@ def build() -> Parser:
     p.add_argument("action", nargs="?")
     p.add_argument("arg", nargs="?")
     p.add_argument("--write")
+    p.add_argument("--show", action="store_true")
     p = cmd("billing")
     p.add_argument("action", nargs="?")
     p.add_argument("amount", nargs="?")
@@ -205,6 +206,7 @@ def self_cmd(command: str, args: argparse.Namespace, src: Optional[Source]) -> T
         out += ["huggingface"]
     elif command == "keys":
         out += [x for x in (args.action, args.arg) if x] + (["--write", args.write] if args.write else [])
+        out += ["--show"] if args.show else []
     elif command == "billing":
         out += [x for x in (args.action, args.amount) if x]
     elif command == "skill":
@@ -306,7 +308,7 @@ def run(ctx_args: argparse.Namespace, env: Any, printer: Printer) -> Result:
     if command == "link" and (a.target or "").lower() not in ("huggingface", "hf"):
         raise UsageError(command, "c2 link takes huggingface (or hf).")
     if command == "keys":
-        _check_keys(a)
+        _check_keys(a, env, printer.json_mode)
     amount = 0
     if command == "billing":
         if a.action is None and a.amount is None:
@@ -429,6 +431,8 @@ def _dispatch(ctx: Ctx, command: str, a: argparse.Namespace, src: Optional[Sourc
     if command == "keys":
         if a.action == "list":
             return envcmd.keys_list(ctx)
+        if a.action == "create" and a.show:
+            return envcmd.keys_show(ctx, a.arg)
         if a.action == "create":
             return envcmd.keys_create(ctx, a.arg, a.write)
         return envcmd.keys_revoke(ctx, a.arg)
@@ -437,21 +441,33 @@ def _dispatch(ctx: Ctx, command: str, a: argparse.Namespace, src: Optional[Sourc
     raise UsageError(None, f"Unknown command: {command}")
 
 
-def _check_keys(a: argparse.Namespace) -> None:
-    if a.action == "list" and not a.arg and not a.write:
+def _check_keys(a: argparse.Namespace, env: Any, json_mode: bool) -> None:
+    if a.action == "list" and not a.arg and not a.write and not a.show:
         return
     if a.action == "create":
         if not a.arg or not a.arg.strip() or len(a.arg) > 60:
             raise UsageError("keys", "c2 keys create takes a NAME of 1 to 60 characters.")
-        if not a.write:
-            raise UsageError("keys", "c2 keys create needs --write FILE: a new key is written to a file, never printed.")
+        if a.write and a.show:
+            raise UsageError("keys", "Use --write FILE or --show, not both.")
+        if not a.write and not a.show:
+            raise UsageError("keys", "c2 keys create needs --write FILE (the key goes into the file, not shown), "
+                                     "or --show at a terminal (a person sees the key once).")
+        if a.show:
+            # Checked before any call, so no key is made: the one key c2 ever prints goes only to a person.
+            why = why_not_a_person(env, json_mode)
+            if why:
+                raise UsageError("keys", f"--show prints a key only to a person at a terminal, and {why}. Keys are never "
+                                         "shown to agents, pipes, CI or --json. No key was made. Use c2 keys create NAME "
+                                         "--write .env (or c2 env MODEL --write .env): it writes the key into the file "
+                                         "without showing it.", next=["keys", "create", a.arg, "--write", ".env"])
         return
-    if a.action == "revoke" and a.arg and not a.write:
+    if a.action == "revoke" and a.arg and not a.write and not a.show:
         if not UUID_RE.fullmatch(a.arg):
             raise UsageError("keys", "c2 keys revoke takes a whole key id from c2 keys list "
                                      "(such as 0b6c4f9e-2d1a-4c3b-9e8f-7a6b5c4d3e2f).")
         return
-    raise UsageError("keys", "Use c2 keys list, c2 keys create NAME --write FILE, or c2 keys revoke ID.")
+    raise UsageError("keys", "Use c2 keys list, c2 keys create NAME --write FILE (or --show at a terminal), "
+                             "or c2 keys revoke ID.")
 
 
 # ------------------------------------------------------------------------------------------------ main

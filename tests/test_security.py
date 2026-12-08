@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import sys
 import unittest
@@ -18,7 +19,11 @@ EVERY_COMMAND = [
     ["logs", "receipts-9b"], ["usage"], ["delete", "receipts-9b"], ["whoami"], ["link", "hf"],
     ["keys", "list"], ["keys", "create", "app", "--write", "app.env"], ["billing"], ["billing", "add", "25"],
     ["login"], ["delete", "receipts-9b", "--yes"], ["logout"],
+    # The one command that prints a key, and only to a person at a terminal (ShowOnce): here, with no terminal and an
+    # agent, it is refused before any call.
+    ["keys", "create", "app", "--show"],
 ]
+NO_CALL = (["delete", "receipts-9b"], ["keys", "create", "app", "--show"])  # usage errors: no call to log
 
 
 class NoKeyOnScreen(CliTest):
@@ -31,7 +36,7 @@ class NoKeyOnScreen(CliTest):
                     r = self.c2(*args, *(["--json"] if json_mode else []), C2_DEBUG="1")
                     self.assertNoSecrets(r)
                     self.assertContract(r, json_mode=json_mode)
-                    if not json_mode and args != ["delete", "receipts-9b"]:  # that one is a usage error: no call to log
+                    if not json_mode and args not in NO_CALL:
                         self.assertIn("debug: ", r.err)
                         self.assertNotIn("authorization", r.err.lower())
             self.signed_in()
@@ -253,3 +258,222 @@ class OutsideText(CliTest):
         self.assertEqual(r.code, 1)
         self.assertEqual(r.next, "c2 guide errors")
         self.assertIsNone(r.field("link"))
+
+
+@unittest.skipIf(sys.platform == "win32", "a pty is POSIX only")
+class ShowOnce(CliTest):
+    """c2 keys create NAME --show: the single documented exception to "a key is never printed". The key reaches
+    stdout once, and only when a person is at a terminal (stdin, stdout and stderr all terminals, no agent, not CI,
+    not --json). Anywhere else it is refused before any call, so no key is made."""
+
+    SHOW = ("keys", "create", "app", "--show")
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.mkey = self.stub.add_key("management")
+
+    def person(self, **extra: str) -> dict:
+        env = self.env(**{"C2_API_KEY": self.mkey, "TERM": "xterm-256color", **extra})
+        env.pop("CLAUDECODE", None)
+        return env
+
+    def run_on(self, *args: str, env: dict, stdin: str = "pty", stdout: str = "pty", stderr: str = "pty",
+               timeout: float = 60) -> tuple:
+        """Runs c2 with each stream on its own pseudo-terminal ("pty"), a pipe ("pipe") or, for stdin, /dev/null
+        ("null"). Returns the exit code, what stdout got and what stderr got (CRLF made LF)."""
+        import pty
+        import select
+        import subprocess
+        import time
+
+        ends, mine = {}, []
+
+        def make(kind: str, name: str):
+            if kind == "null":
+                return subprocess.DEVNULL
+            if kind == "pty":
+                main, sub = pty.openpty()
+            else:
+                main, sub = os.pipe() if name != "stdin" else os.pipe()[::-1]
+            ends[name] = main
+            mine.append(sub)
+            return sub
+
+        fds = {name: make(kind, name) for name, kind in (("stdin", stdin), ("stdout", stdout), ("stderr", stderr))}
+        p = subprocess.Popen([sys.executable, "-m", "c2", *args], stdin=fds["stdin"], stdout=fds["stdout"], stderr=fds["stderr"],
+                             env=env, cwd=self.work)
+        for fd in mine:
+            os.close(fd)
+        got = {"stdout": b"", "stderr": b""}
+        reading = {ends[n]: n for n in ("stdout", "stderr")}
+        deadline = time.time() + timeout
+        while reading and time.time() < deadline:
+            ready, _, _ = select.select(list(reading), [], [], 0.5)
+            for fd in ready:
+                try:
+                    chunk = os.read(fd, 4096)
+                except OSError:
+                    chunk = b""
+                if not chunk:
+                    reading.pop(fd)
+                else:
+                    got[reading[fd]] += chunk
+            if not ready and p.poll() is not None:
+                break
+        if p.poll() is None:
+            p.kill()
+        p.wait(10)
+        for fd in ends.values():
+            os.close(fd)
+        return (p.returncode, *(got[n].decode("utf-8", "replace").replace("\r\n", "\n") for n in ("stdout", "stderr")))
+
+    def made(self) -> list:
+        return [k for k, v in self.stub.keys.items() if v["kind"] == "inference"]
+
+    # ---------------------------------------------------------------------------------------------- shown
+
+    def test_shown_once_to_a_person(self) -> None:
+        code, text = self.in_pty(*self.SHOW, env=self.person())
+        self.assertEqual(code, 0, text)
+        [key] = self.made()
+        kid = self.stub.keys[key]["id"]
+        self.assertEqual(text.count(key), 1, text)
+        plain = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text)
+        self.assertIn('✓ Created the key "app"', plain)
+        self.assertRegex(plain, rf"(?m)^  Key +{re.escape(key)}$")
+        self.assertRegex(plain, rf"(?m)^  ID +{kid}$")
+        self.assertRegex(plain, rf"(?m)^  Revoke +c2 keys revoke {kid}$")
+        self.assertIn("Shown only this time: c2 can't show it again.", plain)
+        self.assertNotIn("next:", plain)
+        self.assertEqual(len(self.stub.seen("POST", "/v1/keys")), 1)
+
+    def test_shown_in_the_plain_layout(self) -> None:
+        code, text = self.in_pty(*self.SHOW, env=self.person(C2_PLAIN="1"))
+        self.assertEqual(code, 0, text)
+        [key] = self.made()
+        kid = self.stub.keys[key]["id"]
+        self.assertEqual(text.strip("\n").split("\n"), [
+            f"key: {key}", f"id: {kid}", "name: app", f"revoke: c2 keys revoke {kid}",
+            "note: Shown only this time: c2 can't show it again.", "next: c2 keys list"])
+
+    def test_with_debug_the_key_is_only_on_its_line_of_stdout(self) -> None:
+        for plain in ("", "1"):
+            with self.subTest(plain=plain):
+                code, out, err = self.run_on(*self.SHOW, env=self.person(C2_DEBUG="1", C2_PLAIN=plain))
+                self.assertEqual(code, 0, out + err)
+                key = self.made()[-1]
+                self.assertEqual(out.count(key), 1, out)
+                self.assertIn("debug: POST /keys", err)
+                self.assertNotIn(key, err)
+                self.assertNotRegex(err, r"cb_[a-z]{2}_[A-Za-z0-9]{8,}")
+                self.assertNotIn(self.mkey, out + err)
+        for folder, _, files in os.walk(self.tmp):  # nor in any file c2 could have written
+            for name in files:
+                with open(os.path.join(folder, name), "rb") as f:
+                    data = f.read()
+                for key in self.made():
+                    self.assertNotIn(key.encode(), data, os.path.join(folder, name))
+
+    def test_each_run_makes_a_new_key(self) -> None:
+        for _ in range(2):
+            code, text = self.in_pty(*self.SHOW, env=self.person(C2_PLAIN="1"))
+            self.assertEqual(code, 0, text)
+        self.assertEqual(len(self.made()), 2)
+
+    # ---------------------------------------------------------------------------------------------- refused
+
+    def assertRefused(self, code: int, out: str, why: str, json_mode: bool = False) -> None:
+        self.assertEqual(code, 2, out)
+        if json_mode:
+            obj = json.loads(out)
+            self.assertEqual((obj["ok"], obj["status"], obj["error"]["code"]), (False, "error", "usage"))
+            self.assertEqual(obj["next"]["run"], "c2 keys create app --write .env")
+            message = obj["error"]["message"]
+        else:
+            lines = out.rstrip("\n").split("\n")
+            self.assertEqual(lines[-1], "next: c2 keys create app --write .env", out)
+            self.assertEqual(sum(1 for ln in lines if ln.startswith("next:")), 1, out)
+            self.assertIn("error: usage", lines)
+            message = next(ln for ln in lines if ln.startswith("message: "))
+        self.assertIn(why, message)
+        self.assertIn("Keys are never shown to agents, pipes, CI or --json. No key was made.", message)
+        self.assertIn("c2 keys create NAME --write .env (or c2 env MODEL --write .env)", message)
+        self.assertEqual(self.stub.seen("POST", "/v1/keys"), [])
+        self.assertEqual(self.made(), [])
+
+    def test_refused_for_an_agent_at_a_terminal(self) -> None:
+        for marker in ({"CLAUDECODE": "1"}, {"AI_AGENT": "aider"}, {"CODEX_SANDBOX": "seatbelt"}):
+            with self.subTest(marker=marker):
+                env = self.person(C2_PLAIN="1")
+                env.update(marker)  # after person(), which drops agent markers
+                code, text = self.in_pty(*self.SHOW, env=env)
+                self.assertRefused(code, text, "a coding agent was detected")
+                code, text = self.in_pty(*self.SHOW, "--json", env=env)
+                self.assertRefused(code, text, "a coding agent was detected", json_mode=True)
+
+    def test_refused_in_ci(self) -> None:
+        env = self.person()
+        env["CI"] = "true"
+        code, text = self.in_pty(*self.SHOW, env=env)
+        self.assertRefused(code, text, "this is CI")
+
+    def test_refused_with_json(self) -> None:
+        code, text = self.in_pty(*self.SHOW, "--json", env=self.person())
+        self.assertRefused(code, text, "--json was given", json_mode=True)
+
+    def test_refused_when_a_stream_is_not_a_terminal(self) -> None:
+        for streams, why in (({"stdout": "pipe"}, "stdout isn't a terminal"), ({"stdin": "null"}, "stdin isn't a terminal"),
+                             ({"stderr": "pipe"}, "stderr isn't a terminal")):
+            with self.subTest(streams=streams):
+                code, out, err = self.run_on(*self.SHOW, env=self.person(), **streams)
+                if "pipe" in streams.values():
+                    self.assertRefused(code, out, why)  # not a person's layout: the plain contract
+                else:  # stdout and stderr on terminals: the layout for a person, still refused
+                    text = " ".join(re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", out).split())
+                    self.assertEqual(code, 2, out + err)
+                    self.assertIn(why, text)
+                    self.assertIn("c2 keys create app --write .env", text)
+                    self.assertEqual(self.stub.seen("POST", "/v1/keys"), [])
+        r = self.c2(*self.SHOW, env=self.person())  # all three pipes
+        self.assertRefused(r.code, r.out, "stdin isn't a terminal")
+
+    def test_refused_with_write_too(self) -> None:
+        code, text = self.in_pty(*self.SHOW, "--write", ".env", env=self.person(C2_PLAIN="1"))
+        self.assertEqual(code, 2, text)
+        self.assertIn("message: Use --write FILE or --show, not both.", text)
+        self.assertEqual(self.stub.seen("POST", "/v1/keys"), [])
+        self.assertFalse(os.path.exists(os.path.join(self.work, ".env")))
+
+    # ---------------------------------------------------------------------------------------------- printing fails
+
+    def test_a_stdout_that_fails_revokes_the_key(self) -> None:
+        import io
+        from contextlib import ExitStack
+        from unittest import mock
+
+        from c2 import cli
+
+        class Term(io.StringIO):
+            def isatty(self) -> bool:
+                return True
+
+        class Gone(Term):
+            def write(self, text: str) -> int:
+                raise BrokenPipeError(32, "Broken pipe")
+
+        for plain in ("", "1"):
+            with self.subTest(plain=plain):
+                err = Term()
+                env = self.person(C2_PLAIN=plain)
+                with ExitStack() as stack:
+                    stack.enter_context(mock.patch.dict(os.environ, env, clear=True))
+                    for name, stream in (("stdin", Term()), ("stdout", Gone()), ("stderr", err)):
+                        stack.enter_context(mock.patch.object(sys, name, stream))
+                    code = cli.main(list(self.SHOW))
+                key = self.made()[-1]
+                self.assertEqual(code, 1)
+                self.assertTrue(self.stub.keys[key]["revoked"])
+                self.assertEqual(len(self.stub.seen("DELETE", f"/v1/keys/{self.stub.keys[key]['id']}")), 1)
+                self.assertIn("A new key was made but couldn't be printed. It was revoked, so nothing is left behind.",
+                              " ".join(re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", err.getvalue()).split()))
+                self.assertNotIn(key, err.getvalue())

@@ -309,6 +309,15 @@ class Live:
             if self._line is not None and time.monotonic() >= self._show_at:
                 self._draw()
 
+    def write_or_raise(self, stream: Any, text: str) -> None:
+        """Like ``write``, but a failed write raises (OSError, ValueError) instead of passing in silence."""
+        with self._lock:
+            self._erase()
+            stream.write(text)
+            stream.flush()
+            if self._line is not None and time.monotonic() >= self._show_at:
+                self._draw()
+
     def close(self) -> None:
         with self._lock:
             self._closed = True
@@ -437,7 +446,7 @@ class Steps:
 LABELS = {
     "detected": "Model", "base_url": "Endpoint", "context_length": "Context", "cold_start": "Cold start",
     "hugging_face": "Hugging Face", "api": "API", "key_source": "Key from", "request_id": "Request",
-    "gitignore": ".gitignore", "expires_in": "Expires in", "retry_after": "Retry after", "by_model": "By model",
+    "gitignore": ".gitignore", "id": "ID", "expires_in": "Expires in", "retry_after": "Retry after", "by_model": "By model",
     "signed_in": "Signed in", "signed_out": "Signed out", "not_found": "Not found", "not_supported": "Not supported",
 }
 # What the next command does, by its first word, for the line that offers it.

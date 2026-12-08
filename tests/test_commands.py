@@ -663,6 +663,9 @@ class Usage(CliTest):
             (["delete"], "c2 delete --help"),
             (["link", "github"], "c2 link --help"),
             (["keys", "create", "prod"], "c2 keys --help"),
+            (["keys", "create", "prod", "--show", "--write", ".env"], "c2 keys --help"),
+            (["keys", "list", "--show"], "c2 keys --help"),
+            (["keys", "create", "prod", "--show"], "c2 keys create prod --write .env"),  # an agent: never shown
             (["keys"], "c2 keys --help"),
             (["billing", "add", "ten"], "c2 billing --help"),
             (["guide", "nope"], "c2 guide --help"),

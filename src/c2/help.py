@@ -103,12 +103,14 @@ COMMANDS: Dict[str, Command] = {
         "deploy",
     ),
     "keys": Command(
-        "c2 keys list | c2 keys create NAME --write FILE | c2 keys revoke ID",
-        "Inference keys for apps. A new key goes into FILE as CEREBELLUM_API_KEY\nand is never printed. "
-        "In a git repository FILE is added to .gitignore first.",
+        "c2 keys list | c2 keys create NAME (--write FILE | --show) | c2 keys revoke ID",
+        "Inference keys for apps. --write puts a new key into FILE as\nCEREBELLUM_API_KEY without showing it; "
+        "in a git repository FILE is added\nto .gitignore first. --show prints it once, only to a person at a\n"
+        "terminal: never to agents, pipes, CI or --json.",
         "c2 keys create production --write .env.production",
         [("list", "every key: id, name, kind, created, last used, expiry"),
          ("create NAME --write FILE", "a new inference key, written to FILE"),
+         ("create NAME --show", "a new inference key, shown once at a terminal"),
          ("revoke ID", "revoke an inference key (ids from c2 keys list)")],
         "auth",
     ),
