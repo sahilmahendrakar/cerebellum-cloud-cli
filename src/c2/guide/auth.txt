@@ -31,6 +31,8 @@ Where keys live
   write an inference key (cb_sk_) into the file and never print it. In a git
   repository the file is added to .gitignore first; a file git tracks or
   won't ignore gets no key.
+  `c2 keys create NAME --show` prints a new key once, only to a person at a terminal. c2 refuses
+  it for agents, pipes, CI and --json (exit 2, no key is made): an agent uses --write.
 
 Never in chat
   Don't ask a person for a key, print one, or put one in a command line.

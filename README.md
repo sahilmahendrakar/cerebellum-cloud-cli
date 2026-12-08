@@ -118,13 +118,39 @@ add by hand. A file git tracks fails with `file_tracked`.
 | `c2 delete MODEL --yes` | Delete a model. |
 | `c2 login`, `c2 logout`, `c2 whoami` | Sign in by link, sign out, show the account. |
 | `c2 link huggingface` | Connect Hugging Face for private repos. |
-| `c2 keys list`, `c2 keys create NAME --write FILE`, `c2 keys revoke ID` | Inference keys for apps. |
+| `c2 keys list`, `c2 keys create NAME --write FILE`, `c2 keys create NAME --show`, `c2 keys revoke ID` | Inference keys for apps. `--show` prints a new key once, at a terminal only. |
 | `c2 billing [add AMOUNT]` | The balance, or a checkout link to add credits. |
 | `c2 guide [deploy\|call\|errors\|auth]` | The playbook for agents. |
 | `c2 skill install [--project] [--agent NAME]`, `c2 skill show` | The skill that tells coding agents to use c2, written for the agents on this machine. |
 
-`SOURCE` is a Hugging Face repo (`acme/receipts-9b`, `acme/receipts-9b@revision`, or its URL) or signed https
-download links. Deploying from a local folder isn't supported yet. Every command takes `--json` and `--help`.
+`SOURCE` is a Hugging Face repo (`acme/receipts-9b`, `acme/receipts-9b@revision`, or its URL), an `s3://` or
+`gs://` path, or signed https download links. Deploying from a local folder isn't supported yet. Every command
+takes `--json` and `--help`.
+
+## Deploy from S3 or Cloud Storage
+
+```
+c2 deploy s3://acme-models/models/receipts-9b
+c2 deploy gs://acme-models/packs/receipts-9b.tar.gz --name receipts
+```
+
+The path names a folder that holds the model's files side by side (`config.json`, the weights, the tokenizer), one
+archive (`.tar`, `.tar.gz`, `.tgz`, `.zip`), or one file. The model is named after the last part of the path unless
+you pass `--name`. `c2 inspect` takes the same paths.
+
+c2 holds no cloud credentials. It runs the `aws` or `gcloud` CLI you are already signed in with, on your machine,
+to list the path and make a read-only signed link for each file, then sends those links to the API. The links
+cover only those files and stop working after 12 hours (sooner if your sign-in is a short session that ends
+first). c2 never reads, prints or stores a credential, and it never prints a link. Your bucket stays private.
+
+- S3 needs the AWS CLI, with permission to list the bucket and read the files.
+- Cloud Storage needs `gcloud`, and signing needs a service account: sign in as one, or set
+  `CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT` to one you may act as.
+- A folder gives the files directly in it, 64 at most; sub-folders are left out, and c2 says so. Pack a larger
+  folder into one archive.
+- If the CLI is missing or not signed in, or the path holds no files, c2 stops with `error: bucket_error` and
+  says what to do. Links you make yourself (`aws s3 presign`, `gcloud storage sign-url`) work too: give them to
+  `c2 deploy` with `--name`, valid for at least 2 hours.
 
 ## Sign-in is a link a person approves
 
@@ -141,7 +167,12 @@ the person to type the code, so a link passed on to someone else can't be approv
 The key is a management key (`cb_mk_`). It is saved in `~/.config/c2/credentials.json` (`%APPDATA%\c2` on Windows,
 or `C2_CONFIG_DIR`), readable by your user only, tied to the API URL it came from, and never printed. `c2 whoami`
 shows when it expires; `c2 logout` revokes it. Apps get separate inference keys (`cb_sk_`) through `c2 env` and
-`c2 keys create`, written into a file and never printed either.
+`c2 keys create`, written into a file without being shown.
+
+To see a new inference key yourself, run `c2 keys create NAME --show` at a terminal. It prints the key once and
+can't show it again. c2 prints it only to a person: with a coding agent, in CI, with `--json`, or when stdin,
+stdout or stderr is not a terminal, it stops before making any key and points to `--write`. The key stays in your
+terminal's scrollback, so clear it if others can see the screen.
 
 ## CI uses C2_API_KEY
 
