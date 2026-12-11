@@ -25,6 +25,7 @@ UVX = re.escape(f"uvx {c2.__dist__}")
 
 SKILL = os.path.join(ROOT, "skills", "cerebellum-cloud", "SKILL.md")
 PACKAGED = os.path.join(ROOT, "src", "c2", "skill", "SKILL.md")
+PLUGIN_COPY = os.path.join(ROOT, "plugins", "cerebellum-cloud", "skills", "cerebellum-cloud", "SKILL.md")
 
 
 def read_bytes(path: str) -> bytes:
@@ -78,6 +79,10 @@ class SkillFile(unittest.TestCase):
 
     def test_packaged_copy_is_byte_identical(self) -> None:
         self.assertEqual(read_bytes(PACKAGED), self.raw, "src/c2/skill/SKILL.md must be a copy of skills/cerebellum-cloud/SKILL.md")
+
+    def test_the_claude_code_plugins_copy_is_byte_identical(self) -> None:
+        self.assertEqual(read_bytes(PLUGIN_COPY), self.raw,
+                         "plugins/cerebellum-cloud/skills/cerebellum-cloud/SKILL.md must be a copy of skills/cerebellum-cloud/SKILL.md")
 
     def test_format(self) -> None:
         self.assertNotIn(b"\r", self.raw)

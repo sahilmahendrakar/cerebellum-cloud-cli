@@ -17,7 +17,8 @@ FILES = (
     INIT,
     "README.md",
     "pyproject.toml",
-    os.path.join(".claude-plugin", "plugin.json"),
+    os.path.join("plugins", "cerebellum-cloud", ".claude-plugin", "plugin.json"),
+    os.path.join("plugins", "cerebellum-cloud", "README.md"),
     os.path.join(".codex-plugin", "plugin.json"),
     os.path.join("docs", "agent-packaging.md"),
 )

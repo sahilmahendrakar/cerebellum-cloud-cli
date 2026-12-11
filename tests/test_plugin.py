@@ -1,4 +1,9 @@
-"""The Claude Code plugin and its marketplace: .claude-plugin/plugin.json and .claude-plugin/marketplace.json.
+"""The Claude Code plugin and its marketplace: plugins/cerebellum-cloud/ and .claude-plugin/marketplace.json.
+
+The plugin is a folder of its own, plugins/cerebellum-cloud/, that holds only what the plugin is: its manifest, its
+icon, a copy of the skill, a README and the license. Anthropic's directory reads the plugin folder as the plugin,
+and takes code files (pyproject.toml, scripts, tests) only from Verified organizations, so the repository root
+can't be that folder.
 
 Checked against the fields Claude Code documents (https://code.claude.com/docs/en/plugins-reference and
 https://code.claude.com/docs/en/plugins/marketplace-reference): types, the required keys, the name rules, path
@@ -42,9 +47,26 @@ RESERVED_MARKETPLACES = {"claude-code-marketplace", "claude-code-plugins", "clau
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")  # each part of a plugin id (plugin@marketplace)
 
 
+PLUGIN = os.path.join(ROOT, "plugins", "cerebellum-cloud")  # the plugin folder: what a person who installs it gets
+# every file in the plugin folder, and the file in the repository each copy must equal byte for byte
+PLUGIN_FILES = {
+    os.path.join(".claude-plugin", "plugin.json"): None,
+    os.path.join(".claude-plugin", "icon.png"): os.path.join("assets", "logo.png"),
+    os.path.join("skills", "cerebellum-cloud", "SKILL.md"): os.path.join("skills", "cerebellum-cloud", "SKILL.md"),
+    "README.md": None,
+    "LICENSE": "LICENSE",
+}
+
+
 def load(name: str) -> Dict[str, Any]:
-    with open(os.path.join(ROOT, ".claude-plugin", name), encoding="utf-8") as f:
+    folder = os.path.join(ROOT, ".claude-plugin") if name == "marketplace.json" else os.path.join(PLUGIN, ".claude-plugin")
+    with open(os.path.join(folder, name), encoding="utf-8") as f:
         return json.load(f)
+
+
+def read_bytes(path: str) -> bytes:
+    with open(path, "rb") as f:
+        return f.read()
 
 
 def slug_script():
@@ -73,13 +95,44 @@ class Manifests(unittest.TestCase):
         self.assertEqual(p["repository"], f"https://github.com/{c2.__repo__}")
         self.assertEqual(p["license"], "MIT")
         self.assertTrue(all(isinstance(k, str) for k in p["keywords"]))
-        # the skill loads from the default skills/ folder: nothing points elsewhere, and the folder holds it
+        # the skill loads from the plugin's default skills/ folder: nothing points elsewhere, and the folder holds it
         self.assertNotIn("skills", p)
-        self.assertTrue(os.path.isfile(os.path.join(ROOT, "skills", "cerebellum-cloud", "SKILL.md")))
+        self.assertTrue(os.path.isfile(os.path.join(PLUGIN, "skills", "cerebellum-cloud", "SKILL.md")))
+        self.assertEqual(os.listdir(os.path.join(PLUGIN, "skills")), ["cerebellum-cloud"])
         self.assertEqual(os.listdir(os.path.join(ROOT, "skills")), ["cerebellum-cloud"])
-        # the plugin root has no other component folders or a root SKILL.md that would change what loads
-        for other in ("commands", "agents", "hooks", "bin", "SKILL.md", ".mcp.json", "CLAUDE.md"):
-            self.assertFalse(os.path.exists(os.path.join(ROOT, other)), other)
+        # the icon is a file inside the plugin, where the directory looks for it
+        self.assertEqual(p["icon"], "./.claude-plugin/icon.png")
+        # the repository root is not a second Claude Code plugin: only the marketplace file is there
+        self.assertEqual(os.listdir(os.path.join(ROOT, ".claude-plugin")), ["marketplace.json"])
+
+    def test_the_plugin_folder_holds_the_plugin_and_nothing_else(self) -> None:
+        found = []
+        for folder, dirs, files in os.walk(PLUGIN):
+            dirs.sort()
+            for name in files:
+                path = os.path.join(folder, name)
+                self.assertFalse(os.path.islink(path), f"{path}: the directory takes regular files only")
+                found.append(os.path.relpath(path, PLUGIN))
+        # no code, package file, hook, server or system file: the directory takes those only from Verified
+        # organizations, and a plugin that is instructions only has nothing for a reviewer to run
+        self.assertEqual(sorted(found), sorted(PLUGIN_FILES))
+        for rel, source in PLUGIN_FILES.items():
+            if source is not None:
+                self.assertEqual(read_bytes(os.path.join(PLUGIN, rel)), read_bytes(os.path.join(ROOT, source)),
+                                 f"plugins/cerebellum-cloud/{rel} must be a copy of {source}")
+
+    def test_the_plugin_readme_is_what_the_directory_lists(self) -> None:
+        with open(os.path.join(PLUGIN, "README.md"), encoding="utf-8") as f:
+            text = f.read()
+        prose = re.sub(r"(?s)```.*?```", "", text)
+        self.assertGreaterEqual(len(prose.split()), 40, "the directory blocks a README under 40 words")
+        # it says what the plugin runs and where data goes, which the directory's security scan compares with the skill
+        for said in ("pipx install", "uvx", "api.cerebellumlabs.ai", "PyPI", "no hooks"):
+            self.assertIn(said, text)
+        # no price, limit or timing: those change, and the docs are where they are kept
+        self.assertNotRegex(text, r"\$\s?\d|\d+\s?(GB|ms|seconds|minutes)\b")
+        # bundled images are shown with Markdown image syntax only, never named in code
+        self.assertNotRegex(text, r"`[^`]*\.(png|gif|jpe?g|webp|svg)`")
 
     def test_marketplace_json(self) -> None:
         m = load("marketplace.json")
@@ -98,7 +151,8 @@ class Manifests(unittest.TestCase):
         self.check_types(entry, ENTRY_KEYS, "plugins[0]")
         self.assertEqual(entry["name"], load("plugin.json")["name"])
         self.assertRegex(entry["name"], ID_RE)
-        # a relative source starts with ./ and stays inside the marketplace root: here it is the root itself
+        # a relative source starts with ./ and stays inside the marketplace root: here it is the plugin folder
+        self.assertEqual(entry["source"], "./plugins/cerebellum-cloud")
         self.assertTrue(entry["source"].startswith("./"))
         self.assertNotIn("..", entry["source"])
         self.assertNotIn("\\", entry["source"])
@@ -135,7 +189,7 @@ class RepoSlug(unittest.TestCase):
         for rel, slugs in found.items():
             self.assertLessEqual(slugs, {c2.__repo__}, f"{rel} names another slug for this repository")
             self.assertIn(rel, script.FILES, f"{rel} has the slug but scripts/set_repo_slug.py doesn't rewrite it")
-        self.assertIn(os.path.join(".claude-plugin", "plugin.json"), found)
+        self.assertIn(os.path.join("plugins", "cerebellum-cloud", ".claude-plugin", "plugin.json"), found)
 
     def test_the_script_rewrites_every_copy(self) -> None:
         script = slug_script()
@@ -151,7 +205,7 @@ class RepoSlug(unittest.TestCase):
         for rel in script.FILES:
             with open(os.path.join(tmp, rel), encoding="utf-8") as f:
                 self.assertNotIn(c2.__repo__, f.read(), rel)
-        with open(os.path.join(tmp, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
+        with open(os.path.join(tmp, "plugins", "cerebellum-cloud", ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
             self.assertEqual(json.load(f)["repository"], "https://github.com/example-org/c2-cli")
 
 

@@ -15,6 +15,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The Claude Code plugin is now the folder `plugins/cerebellum-cloud/`, with its own manifest, icon, README, license
+  and a copy of the skill. It was the repository root. Anthropic's plugin directory reads the plugin folder as the
+  plugin and takes code files only from Verified organizations, so its validation blocked the root on
+  `pyproject.toml`. The install commands are the same, and a person who installs the plugin now gets five files
+  instead of the CLI's source.
 - The package's Homepage link on PyPI points to the site's front page. It pointed to the console, which sends a
   visitor who isn't signed in to the sign-in page.
 
