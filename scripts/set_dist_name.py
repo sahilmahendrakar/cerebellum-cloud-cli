@@ -26,6 +26,8 @@ FILES = (
     "CHANGELOG.md",
     os.path.join("skills", "cerebellum-cloud", "SKILL.md"),
     os.path.join("src", "c2", "skill", "SKILL.md"),
+    os.path.join("plugins", "cerebellum-cloud", "skills", "cerebellum-cloud", "SKILL.md"),
+    os.path.join("plugins", "cerebellum-cloud", "README.md"),
     os.path.join("docs", "agent-packaging.md"),
     os.path.join(".github", "workflows", "ci.yml"),
     os.path.join(".github", "workflows", "release.yml"),

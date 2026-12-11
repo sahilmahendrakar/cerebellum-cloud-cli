@@ -1,8 +1,8 @@
 """The Codex plugin, its marketplace, the Gemini CLI extension, and the icons the three manifests point at.
 
-The repository root is one package for three tools, all carrying the same skill from skills/:
-.claude-plugin/plugin.json (tests/test_plugin.py), .codex-plugin/plugin.json with .agents/plugins/marketplace.json,
-and gemini-extension.json. Checked against the limits OpenAI documents for a public submission
+The repository carries the same skill for three tools. The root is the Codex plugin (.codex-plugin/plugin.json with
+.agents/plugins/marketplace.json) and the Gemini CLI extension (gemini-extension.json), both reading skills/. The
+Claude Code plugin is the folder plugins/cerebellum-cloud/ (tests/test_plugin.py), with its own copy of the skill. Checked against the limits OpenAI documents for a public submission
 (https://developers.openai.com/plugins/deploy/submission), the marketplace fields in
 https://developers.openai.com/codex/plugins/build, and the extension reference at
 https://geminicli.com/docs/extensions/reference/. docs/agent-packaging.md says how each was tested with the real tool.
@@ -35,6 +35,7 @@ INTERFACE_KEYS = {"displayName": str, "shortDescription": str, "longDescription"
                   "logo": str, "logoDark": str}
 GEMINI_KEYS = {"name": str, "version": str, "description": str}
 KEBAB = r"^[a-z0-9]+(-[a-z0-9]+)*$"
+CLAUDE_PLUGIN = ("plugins", "cerebellum-cloud", ".claude-plugin", "plugin.json")  # the Claude Code plugin's manifest
 
 
 def load(*parts: str) -> Dict[str, Any]:
@@ -56,13 +57,17 @@ def png_size(rel: str) -> Tuple[int, int]:
 
 class Icons(unittest.TestCase):
     def test_every_icon_is_a_square_png_inside_the_repository(self) -> None:
-        claude, codex = load(".claude-plugin", "plugin.json"), load(".codex-plugin", "plugin.json")["interface"]
-        paths = [claude["icon"]] + [codex[k] for k in ("composerIcon", "composerIconDark", "logo", "logoDark") if k in codex]
+        claude, codex = load(*CLAUDE_PLUGIN), load(".codex-plugin", "plugin.json")["interface"]
+        # the Claude Code plugin's icon is a path inside its own folder; the Codex ones are from the repository root
+        self.assertTrue(claude["icon"].startswith("./"))
+        paths = ["./plugins/cerebellum-cloud/" + claude["icon"][2:]]
+        paths += [codex[k] for k in ("composerIcon", "composerIconDark", "logo", "logoDark") if k in codex]
         for rel in paths:
             w, h = png_size(rel)
             self.assertEqual(w, h, rel)
             self.assertTrue(48 <= w <= 4096, rel)
-        self.assertEqual(claude["icon"], codex["logo"], "one listing icon for both directories")
+        with open(os.path.join(ROOT, *paths[0][2:].split("/")), "rb") as a, open(os.path.join(ROOT, *codex["logo"][2:].split("/")), "rb") as b:
+            self.assertEqual(a.read(), b.read(), "one listing icon for both directories")
 
 
 class CodexPlugin(unittest.TestCase):
@@ -72,7 +77,7 @@ class CodexPlugin(unittest.TestCase):
             self.assertIsInstance(v, known[k], f"{where}.{k}")
 
     def test_manifest(self) -> None:
-        p, claude = load(".codex-plugin", "plugin.json"), load(".claude-plugin", "plugin.json")
+        p, claude = load(".codex-plugin", "plugin.json"), load(*CLAUDE_PLUGIN)
         self.check_types(p, CODEX_KEYS, "plugin.json")
         for k in ("name", "version", "description", "author", "skills", "interface"):  # required in the Codex format
             self.assertIn(k, p)
@@ -158,7 +163,7 @@ class CodexZip(unittest.TestCase):
 
 class GeminiExtension(unittest.TestCase):
     def test_manifest(self) -> None:
-        g, claude = load("gemini-extension.json"), load(".claude-plugin", "plugin.json")
+        g, claude = load("gemini-extension.json"), load(*CLAUDE_PLUGIN)
         self.assertEqual(sorted(set(g) - set(GEMINI_KEYS)), [])
         for k, kind in GEMINI_KEYS.items():
             self.assertIsInstance(g[k], kind, k)

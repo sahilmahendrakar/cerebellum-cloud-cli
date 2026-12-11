@@ -2,7 +2,7 @@
 
 A note for maintainers: how c2 reaches coding agents beyond the CLI itself, which formats and folders it relies
 on, and where each was confirmed. Agent tools change these often, so check the pages below before changing
-anything here. Last checked: December 8, 2026.
+anything here. Last checked: December 11, 2026.
 
 ## The skill
 
@@ -20,9 +20,10 @@ installed version, so the skill doesn't go stale when the CLI changes.
   `__version__`; a test fails until both agree.
 
 Rules the tests enforce (`tests/test_skill_file.py`): the format above, every `c2` command in the skill parses
-with c2's own parser and passes its argument checks, no prices, limits, timings or model names, and the copy
-packaged in `src/c2/skill/SKILL.md` is byte for byte the same file. Edit `skills/cerebellum-cloud/SKILL.md`,
-then copy it over the packaged one.
+with c2's own parser and passes its argument checks, no prices, limits, timings or model names, and the two
+copies are byte for byte the same file: the one packaged in `src/c2/skill/SKILL.md` and the Claude Code plugin's in
+`plugins/cerebellum-cloud/skills/cerebellum-cloud/SKILL.md`. Edit `skills/cerebellum-cloud/SKILL.md`, then copy
+it over both.
 
 ## Where c2 skill install writes it
 
@@ -54,7 +55,7 @@ install` reports those folders as `skipped` and leaves them to that tool.
 (`npx skills add sahilmahendrakar/cerebellum-cloud-cli -g` for every project, without `-g` for the current one). It finds skills in a
 repository's `skills/` folder and in the skills a `.claude-plugin/` manifest declares
 ([creating skills](https://github.com/vercel-labs/skills/blob/main/docs/creating-skills.md)), so this repository
-needs no extra file for it. Its agent folders are in
+needs no extra file for it. It lists the skill once: the Claude Code plugin's copy has the same name. Its agent folders are in
 [docs/agents.md](https://github.com/vercel-labs/skills/blob/main/docs/agents.md).
 
 skills.sh has no submission: a skill appears on it from the anonymous install counts the skills CLI sends, once
@@ -64,21 +65,44 @@ people run `npx skills add` on the repository ([FAQ](https://skills.sh/docs/faq)
 
 ## The Claude Code plugin
 
-The repository root is also a Claude Code plugin and a one-plugin marketplace:
+The plugin is the folder `plugins/cerebellum-cloud/`, and the repository root is a one-plugin marketplace that
+points at it. The folder holds only what the plugin is, five files:
 
-- `.claude-plugin/plugin.json` names the plugin `cerebellum-cloud`. Its skill loads from the default `skills/`
-  folder, so the manifest lists no components. `version` is c2's version (a test keeps them equal): Claude Code
-  keeps users on a pinned version until it changes, so plugin users get the skill of each c2 release. Leave
-  `version` out of both files instead if the plugin should follow every commit.
-  [Plugin manifest reference](https://code.claude.com/docs/en/plugins-reference),
+```text
+plugins/cerebellum-cloud/
+├── .claude-plugin/plugin.json    the manifest
+├── .claude-plugin/icon.png       a copy of assets/logo.png
+├── skills/cerebellum-cloud/SKILL.md   a copy of skills/cerebellum-cloud/SKILL.md
+├── README.md                     what the directory shows as the listing's description
+└── LICENSE                       a copy of LICENSE
+```
+
+It is a folder of its own because Anthropic's directory reads the plugin folder as the plugin. When the plugin was
+the repository root, the portal's Validate blocked the submission on `pyproject.toml` ("Files outside the allowed
+list or over the size limit accepted only from Verified organizations") and marked the scripts and tests "Will be
+refused". Its own fix: "put the plugin in a subfolder and submit that folder". A person who installs the plugin
+now gets these five files, not the CLI's source. `tests/test_plugin.py` fails when the folder holds any other
+file or when a copy differs from its source. Copies, not symbolic links: the directory blocks links.
+
+- `.claude-plugin/plugin.json` names the plugin `cerebellum-cloud`. Its skill loads from the plugin's default
+  `skills/` folder, so the manifest lists no components. `version` is c2's version (a test keeps them equal):
+  Claude Code keeps users on a pinned version until it changes, so plugin users get the skill of each c2 release.
+  Leave `version` out of both files instead if the plugin should follow every commit.
+  [Plugin manifest reference](https://code.claude.com/docs/en/plugins/manifest-reference),
   [Plugin loading reference](https://code.claude.com/docs/en/plugins/loading.md) ("How Claude Code computes the version").
-- `.claude-plugin/marketplace.json` is the marketplace `cerebellumlabs` with one entry whose `source` is `./`,
-  the repository root. [Marketplace reference](https://code.claude.com/docs/en/plugins/marketplace-reference.md).
+- `.claude-plugin/marketplace.json` at the repository root is the marketplace `cerebellumlabs` with one entry whose
+  `source` is `./plugins/cerebellum-cloud`. [Marketplace reference](https://code.claude.com/docs/en/plugins/marketplace-reference.md).
+  The root has no `plugin.json`, so it is not a second plugin.
 - `icon`, `documentationUrl`, `supportUrl`, `privacyPolicyUrl` and `termsOfServiceUrl` are read only by Anthropic's
-  directory listing; Claude Code ignores them. `icon` is a path inside the plugin (`./assets/logo.png`).
-  [Plugins reference, "Directory listing fields"](https://code.claude.com/docs/en/plugins-reference).
-- `claude plugin validate . --strict` passes on Claude Code 2.1.340 with nothing to report. `tests/test_plugin.py`
-  checks the documented fields without Claude Code.
+  directory listing; Claude Code ignores them. `icon` is a path inside the plugin (`./.claude-plugin/icon.png`,
+  where the portal looks for an icon).
+  [Manifest reference, "Directory listing fields"](https://code.claude.com/docs/en/plugins/manifest-reference#directory-listing-fields).
+- `README.md` in the plugin folder is the listing's description. The directory blocks a plugin without a README of
+  at least 40 words, and its security scan compares what the README says the plugin runs, sends and fetches with
+  what the plugin does, so the README says all of it: `c2`, PyPI, the Cerebellum Cloud API, the sign-in link.
+- `claude plugin validate plugins/cerebellum-cloud --strict` and `claude plugin validate . --strict` (the
+  marketplace) pass on Claude Code 2.1.346 with nothing to report. `tests/test_plugin.py` checks the documented
+  fields without Claude Code.
 
 Installing it ([Install and manage plugins](https://code.claude.com/docs/en/plugins/install.md)):
 
@@ -92,26 +116,28 @@ Third-party marketplaces don't auto-update by default; `claude plugin update cer
 updates it.
 
 Anthropic's directory takes plugins through the developer portal at claude.ai/directory/manage ("Submit new",
-"Plugin bundle", then the repository), not by pull request: `claude-plugins-official` is being reduced to
-Anthropic's own plugins. The portal's Validate button runs checks that `claude plugin validate` does not.
+"Plugin bundle", then the repository with "Plugin path" set to `plugins/cerebellum-cloud`), not by pull request.
+The portal's Validate button runs checks that `claude plugin validate` does not. A listing belongs to the Claude
+organization that submits it, and a submission's repository and folder can't be changed afterwards.
 [Submit your plugin](https://claude.com/docs/plugins/submit),
 [pre-submission checklist](https://claude.com/docs/plugins/pre-submission-checklist). What that checklist means
-here, because the plugin folder is the repository root, so every file in the repository is in the plugin:
+for the plugin folder:
 
-- No `.DS_Store`, symbolic links, submodules or Git LFS files, and no `export-ignore`, `export-subst` or `filter`
-  in `.gitattributes` (validation stops on those).
-- Files other than images and fonts stay under 256 KiB, and the repository under 512 files; other binary files
-  (`.ico`, `.pdf`, `.zip`) are held for a reviewer.
-- The README shows bundled images with Markdown image syntax only.
+- Only text files and complete images: no code, package file, `.DS_Store`, symbolic link, submodule or Git LFS
+  file. No `export-ignore`, `export-subst` or `filter` in any `.gitattributes` (validation stops on those; the
+  root one sets only `text eol=lf`).
+- A README of at least 40 words and a license, both inside the folder.
+- The README shows bundled images with Markdown image syntax only, and names no image path in code.
 - No hook, MCP server or `!` line runs a package launcher. The skill tells the agent it may run
-  `uvx cerebellum-cloud`; if the portal reports that as an unpinned launcher, that finding decides what to change.
+  `uvx cerebellum-cloud`; the checklist says a command that `SKILL.md` only tells Claude to run isn't part of
+  that check.
 
 ## The Codex plugin
 
-The repository root is also a Codex plugin and its marketplace, with no second copy of the skill:
+The repository root is a Codex plugin and its marketplace, reading the skill in `skills/`:
 
-- `.codex-plugin/plugin.json` is the Codex-format manifest. `"skills": "./skills/"` points at the same folder the
-  Claude Code plugin loads. `interface` holds the listing: `displayName` and `shortDescription` are at most 30
+- `.codex-plugin/plugin.json` is the Codex-format manifest. `"skills": "./skills/"` points at the root `skills/`
+  folder, so Codex lists the skill once although an install copies the whole repository. `interface` holds the listing: `displayName` and `shortDescription` are at most 30
   characters each for a public submission, up to three `defaultPrompt` entries of at most 128 characters, and
   `composerIcon` and `logo` are square PNGs in `assets/`. `version` is c2's version, as in the Claude Code plugin.
   [Field reference and limits](https://developers.openai.com/plugins/deploy/submission#automatically-provide-submission-and-review-information).
