@@ -23,6 +23,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - The package's Homepage link on PyPI points to the site's front page. It pointed to the console, which sends a
   visitor who isn't signed in to the sign-in page.
 
+### Fixed
+
+- `c2 env --write` and `c2 keys create --write` make a key when the file's `CEREBELLUM_API_KEY` line holds only a
+  comment, such as `CEREBELLUM_API_KEY= # paste your key here` from a `.env.example`. c2 read the comment as a key,
+  said it kept the existing key, and wrote none.
+
 ## 0.2.2 - 2026-12-08
 
 ### Added

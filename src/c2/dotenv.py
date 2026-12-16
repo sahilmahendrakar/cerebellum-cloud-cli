@@ -36,7 +36,7 @@ def _value(raw: str) -> str:
     v = raw.strip()
     if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
         return v[1:-1]
-    return re.split(r"[ \t]+#", v, maxsplit=1)[0].strip()
+    return re.split(r"(?:^|[ \t]+)#", v, maxsplit=1)[0].strip()  # "KEY= # paste here" is empty, not a value
 
 
 @dataclass

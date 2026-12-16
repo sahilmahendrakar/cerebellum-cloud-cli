@@ -63,6 +63,14 @@ class Render(unittest.TestCase):
         self.assertIsNone(f.get("E"))
         self.assertIsNone(f.get("missing"))
 
+    def test_a_value_that_is_only_a_comment_is_empty(self) -> None:
+        f = self.put(b"A= # paste your key here\nB=   #todo\nC=#todo\nQ=\"# kept\"\nK=one\nK= # a later copy, empty\n")
+        for name in ("A", "B", "C"):
+            with self.subTest(name=name):
+                self.assertIsNone(f.get(name))
+        self.assertEqual(f.get("Q"), "# kept")
+        self.assertEqual(f.get("K"), "one")
+
     def test_unsafe_values_are_refused(self) -> None:
         f = self.put(b"")
         for v in ("a\nB=2", "a b", "$(id)", "x#y", "a\"b", ""):
@@ -114,6 +122,25 @@ class EnvWithGit(CliTest):
         self.assertEqual(r.code, 0, r.out)
         self.assertEqual(r.field("gitignore"), "not in a git repository")
         self.assertContract(r)
+
+    def test_a_key_line_that_is_only_a_comment_gets_a_key(self) -> None:
+        for cmd in (["env", "receipts-9b", "--write", ".env"], ["keys", "create", "app", "--write", ".env"]):
+            with self.subTest(cmd=cmd):
+                path = os.path.join(self.work, ".env")
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write("# from .env.example\nCEREBELLUM_API_KEY= # paste your key here\n")
+                made = len(self.stub.seen("POST", "/v1/keys"))
+                r = self.c2(*cmd)
+                self.assertEqual(r.code, 0, r.out)
+                self.assertContract(r)
+                self.assertTrue((r.field("key") or "").startswith("created"), r.out)
+                self.assertEqual(len(self.stub.seen("POST", "/v1/keys")), made + 1)
+                with open(path, encoding="utf-8") as f:
+                    lines = f.read().splitlines()
+                self.assertEqual(lines[0], "# from .env.example")
+                key = [ln for ln in lines if ln.startswith(KEY + "=")]
+                self.assertEqual(len(key), 1, lines)
+                self.assertIn(key[0][len(KEY) + 1:], self.stub.keys)
 
     def test_ignored_file(self) -> None:
         self.git("init", "-q")
