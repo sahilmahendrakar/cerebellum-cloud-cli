@@ -123,6 +123,23 @@ class Paths(unittest.TestCase):
                 bucket.resolve(bucket.parse("s3://b-1/m/"), {}, run=run, which=lambda n, path=None: "/x/aws")
             self.assertEqual(c.exception.reason, "tool_failed")
 
+    def test_without_the_tool_the_hint_makes_a_link_per_file_for_2_hours(self) -> None:
+        # Both tools sign one file per link (gcloud refuses a folder), and aws s3 presign's links last 1 hour unless told.
+        folder = "a link for each file in the folder yourself"
+        for path, make in (
+                ("s3://acme-models/models/receipts-9b", f"{folder} (aws s3 presign s3://acme-models/models/receipts-9b/FILE --expires-in 7200)"),
+                ("s3://acme-models/models/receipts-9b/", f"{folder} (aws s3 presign s3://acme-models/models/receipts-9b/FILE --expires-in 7200)"),
+                ("s3://acme-models", f"{folder} (aws s3 presign s3://acme-models/FILE --expires-in 7200)"),
+                ("gs://acme-models/models/receipts-9b", f"{folder} (gcloud storage sign-url gs://acme-models/models/receipts-9b/FILE --duration=2h)"),
+                ("s3://acme-models/packs/receipts-9b.tar.gz", "the link yourself (aws s3 presign s3://acme-models/packs/receipts-9b.tar.gz --expires-in 7200)"),
+                ("s3://acme-models/m/pytorch_model.bin", "the link yourself (aws s3 presign s3://acme-models/m/pytorch_model.bin --expires-in 7200)"),
+                ("gs://acme-models/m/model-q4.gguf", "the link yourself (gcloud storage sign-url gs://acme-models/m/model-q4.gguf --duration=2h)")):
+            with self.subTest(path=path):
+                with self.assertRaises(bucket.BucketError) as c:
+                    bucket.resolve(bucket.parse(path), {}, run=lambda *a, **k: self.fail("a tool ran"), which=lambda n, path=None: None)
+                self.assertEqual(c.exception.reason, "tool_missing")
+                self.assertEqual(c.exception.hint, f"Install it and sign in, or make {make} and give c2 the https links.")
+
 
 class BucketCli(CliTest):
     """The real CLI against the stub API, with fake ``aws`` and ``gcloud`` commands first on the PATH."""
@@ -262,6 +279,7 @@ class BucketCli(CliTest):
                 self.assertContract(r)
                 self.assertEqual(r.field("error"), "bucket_error")
                 self.assertIn(f"`{tool}`", r.field("message") or "")
+                self.assertIn(f"{path}/FILE", r.field("hint") or "")
                 self.assertIn("give c2 the https links", r.field("hint") or "")
                 self.assertEqual(r.next, "c2 guide deploy")
                 self.assertEqual(self.stub.seen("POST", "/v1/models"), [])

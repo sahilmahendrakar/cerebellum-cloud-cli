@@ -271,10 +271,14 @@ def resolve(p: BucketPath, env: Mapping[str, str], budget_s: float = 40.0, run: 
     name, label = TOOLS[p.scheme]
     tool = which(name, path=env.get("PATH"))
     if not tool:
-        make = (f"aws s3 presign {p.shown}" if p.scheme == "s3" else f"gcloud storage sign-url {p.shown} --duration=2h")
+        # Both tools sign one file per link, and gcloud refuses a folder. aws s3 presign's links last 1 hour unless told.
+        one = bool(ARCHIVE_RE.search(p.key) or re.search(r"\.(safetensors|gguf|bin)$", p.key, re.I))
+        url = p.shown if one else p.shown.rstrip("/") + "/FILE"
+        make = (f"aws s3 presign {url} --expires-in 7200" if p.scheme == "s3" else f"gcloud storage sign-url {url} --duration=2h")
         raise BucketError(
             "tool_missing", f"{p.scheme}:// paths need {label} (`{name}`) on this machine, and it isn't on the PATH.",
-            f"Install it and sign in, or make the links yourself ({make}) and give c2 the https links.")
+            f"Install it and sign in, or make {'the link' if one else 'a link for each file in the folder'} yourself ({make}) "
+            "and give c2 the https links.")
     each = max(5.0, min(30.0, budget_s / 2))
     objects = (_s3_list if p.scheme == "s3" else _gs_list)(p, tool, env, run, each)
     keys, nested = _pick(p, objects)

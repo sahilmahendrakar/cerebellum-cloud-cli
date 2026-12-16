@@ -23,6 +23,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - The package's Homepage link on PyPI points to the site's front page. It pointed to the console, which sends a
   visitor who isn't signed in to the sign-in page.
 
+### Fixed
+
+- When `aws` or `gcloud` isn't on the PATH, the hint for making links by hand asks for one link per file in a folder
+  (`aws s3 presign` and `gcloud storage sign-url` sign one file each, and gcloud refuses a folder), and for S3 links
+  that last 2 hours (`--expires-in 7200`; the AWS CLI's default is 1 hour).
+
 ## 0.2.2 - 2026-12-08
 
 ### Added
